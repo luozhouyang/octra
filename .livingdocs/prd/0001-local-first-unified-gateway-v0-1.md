@@ -134,7 +134,8 @@ This table is the authoritative progress summary for v0.1. "Implemented" means t
 
 - `cargo fmt --all --check` passes.
 - `cargo clippy --workspace --exclude octra-desktop --all-targets -- -D warnings` passes.
-- `cargo test --workspace --exclude octra-desktop` passes: 1198 passed, 0 failed, 22 ignored.
+- `cargo test --workspace --exclude octra-desktop` passes: 1198 passed, 0 failed, 23 ignored.
+- `bash scripts/bench-proxy.sh` passes: p95 proxy overhead is 0.951 ms against the 5 ms budget on the reference machine.
 - WASM integration tests are ignored by default and require `cargo-component`; `scripts/test-wasm.sh` runs them in CI.
 - `pnpm typecheck`, `pnpm test`, and `pnpm build` pass (5 frontend tests across the shared packages).
 
@@ -157,7 +158,7 @@ ADR 0018 replaced the legacy route/group LLM control plane with AI-native entiti
 
 Open follow-ups after the v0.1 closure pass (not acceptance blockers):
 
-1. **Performance budget.** The p95 proxy-overhead budget and benchmark remain open; resolve them in a dedicated ADR before publishing a performance claim.
+1. **Performance budget.** Defined by [ADR 0023](../adr/0023-set-the-api-proxy-p95-overhead-budget.md); `scripts/bench-proxy.sh` enforces a 5 ms p95 overhead budget. Refresh the baseline when the reference hardware or toolchain changes.
 2. **Reference conformance breadth.** `crates/octra-daemon/tests/reference_conformance.rs` covers the directly observable boundaries; product exclusions that cannot be observed in code remain documentation-only assertions in the reference view.
 
 ## Success metrics

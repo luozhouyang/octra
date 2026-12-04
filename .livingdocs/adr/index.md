@@ -25,6 +25,7 @@ Records move to **Accepted** when their verification criteria are met and the ma
 * [0020 — Route LLM traffic through the API gateway as an in-process upstream](0020-route-llm-traffic-through-the-api-gateway.md) - Proposed
 * [0021 — LLM plugin contract v7](0021-llm-plugin-contract-v7.md) - Accepted
 * [0022 — Host-authoritative usage accounting](0022-host-authoritative-usage-accounting.md) - Accepted
+* [0023 — Set the API proxy p95 overhead budget](0023-set-the-api-proxy-p95-overhead-budget.md) - Accepted
 
 ## Superseded
 

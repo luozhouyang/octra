@@ -191,6 +191,12 @@ pnpm typecheck && pnpm test && pnpm build
 
 The Tauri desktop app requires system WebView dependencies (Xcode Command Line Tools on macOS, WebKitGTK on Linux), so the CI Rust job does not compile `octra-desktop` for now.
 
+The proxy-overhead benchmark is ignored by the default test suite and runs separately:
+
+```bash
+./scripts/bench-proxy.sh
+```
+
 ## License
 
 Released under the [MIT License](./LICENSE).
