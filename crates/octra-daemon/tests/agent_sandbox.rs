@@ -7,7 +7,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use http_body_util::BodyExt;
-use octra_agent_core::{AgentControlState, control_router};
+use octra_agent_core::{AgentContext, AgentControlState, AgentRegistry, control_router};
 use octra_config::OctraConfig;
 use octra_storage::Storage;
 use serde_json::{Value, json};
@@ -26,6 +26,17 @@ fn request(method: &str, uri: &str, body: Option<Value>) -> Request<Body> {
     builder
         .body(body.map_or_else(Body::empty, |value| Body::from(value.to_string())))
         .unwrap()
+}
+
+fn write_fake_binary(dir: &std::path::Path, name: &str) {
+    let path = dir.join(name);
+    fs::write(&path, "#!/bin/sh\n").unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
 }
 
 #[tokio::test]
@@ -108,4 +119,101 @@ async fn sandbox_mode_keeps_writes_under_the_sandbox_home() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert!(!settings.exists());
+}
+
+#[tokio::test]
+async fn sandbox_apply_restore_round_trips_all_agents() {
+    let home = tempfile::tempdir().unwrap();
+    let binaries = tempfile::tempdir().unwrap();
+    for binary in ["claude", "codex", "opencode"] {
+        write_fake_binary(binaries.path(), binary);
+    }
+
+    let mut config = OctraConfig::default();
+    config.agents.sandbox_home = Some(home.path().display().to_string());
+    config.agents.sandbox_path = Some(binaries.path().display().to_string());
+
+    let storage = Arc::new(Storage::connect_in_memory().await.unwrap());
+    let app = control_router(AgentControlState::new(storage, Arc::new(config)));
+    let context = AgentContext::for_home(home.path());
+    let registry = AgentRegistry::builtin();
+
+    let cases = [
+        (
+            "claude-code",
+            r#"{
+  "env": {"KEEP_ME": "1"},
+  "permissions": {"allow": ["Bash"]}
+}"#,
+        ),
+        (
+            "codex",
+            r#"# personal config
+model = "gpt-5"
+model_provider = "openai"
+
+[model_providers.openai]
+name = "OpenAI"
+base_url = "https://api.openai.com/v1"
+"#,
+        ),
+        (
+            "opencode",
+            r#"{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "anthropic": {"npm": "@ai-sdk/anthropic", "name": "Anthropic"}
+  }
+}"#,
+        ),
+    ];
+
+    for (id, initial) in cases {
+        let adapter = registry.get(id).expect("registered adapter");
+        let path = adapter.config_path(&context);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, initial).unwrap();
+        let original = fs::read(&path).unwrap();
+
+        let applied = body_json(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("/api/v1/agents/{id}/apply"),
+                    Some(json!({
+                        "base_url": "http://127.0.0.1:8080",
+                        "virtual_model_id": "octra-default",
+                        "virtual_key": "octra-abcdefghijklmnop"
+                    })),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(
+            applied["path"].as_str().unwrap(),
+            path.display().to_string(),
+            "{id}"
+        );
+        let applied_content = fs::read_to_string(&path).unwrap();
+        assert_ne!(applied_content.as_bytes(), original.as_slice(), "{id}");
+        assert!(applied_content.contains("http://127.0.0.1:8080"), "{id}");
+        assert!(applied_content.contains("octra-abcdefghijklmnop"), "{id}");
+
+        let restored = body_json(
+            app.clone()
+                .oneshot(request(
+                    "POST",
+                    &format!("/api/v1/agents/{id}/restore"),
+                    Some(json!({})),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(restored["removed"].as_bool(), Some(false), "{id}");
+        assert_eq!(fs::read(&path).unwrap(), original, "{id}");
+    }
 }
