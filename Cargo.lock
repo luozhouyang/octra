@@ -4157,6 +4157,7 @@ dependencies = [
  "octra-llm-plugin-runtime",
  "octra-llm-plugin-types",
  "octra-llm-plugin-wasm",
+ "octra-mcp-core",
  "octra-mcp-gateway",
  "octra-observability",
  "octra-plugin-storage",

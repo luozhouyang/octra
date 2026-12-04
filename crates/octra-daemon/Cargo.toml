@@ -43,6 +43,7 @@ uuid.workspace = true
 [dev-dependencies]
 http-body-util.workspace = true
 octra-llm-core.workspace = true
+octra-mcp-core.workspace = true
 tempfile = "3"
 
 [lints]
