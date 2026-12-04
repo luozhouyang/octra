@@ -1,3 +1,4 @@
+use std::io::IsTerminal;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -555,8 +556,15 @@ enum PoliciesCommand {
 enum SecretsCommand {
     /// Rotate the master key and re-encrypt all stored secrets
     Rotate,
-    /// Retire master keys no longer referenced by stored secrets
-    Retire,
+    /// Preview and retire master keys no longer referenced by stored secrets
+    Retire {
+        /// Print the preview without removing any key
+        #[arg(long)]
+        dry_run: bool,
+        /// Skip the interactive confirmation prompt
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 struct Control {
@@ -817,8 +825,36 @@ fn policies(control: &Control, command: PoliciesCommand) -> Result<()> {
 fn secrets(control: &Control, command: SecretsCommand) -> Result<()> {
     match command {
         SecretsCommand::Rotate => print_json(control.post("/admin/secrets/rotate")?),
-        SecretsCommand::Retire => print_json(control.post("/admin/secrets/retire")?),
+        SecretsCommand::Retire { dry_run, yes } => retire_secrets(control, dry_run, yes),
     }
+}
+
+fn retire_secrets(control: &Control, dry_run: bool, yes: bool) -> Result<()> {
+    let preview = control.get("/admin/secrets/retirement")?;
+    let retired = preview["retired"].as_u64().unwrap_or(0);
+    if dry_run || retired == 0 {
+        return print_json(preview);
+    }
+    if !yes && !confirm_retirement(&preview)? {
+        bail!("retirement cancelled; use --dry-run to inspect it or --yes to confirm");
+    }
+    print_json(control.post_json(
+        "/admin/secrets/retire",
+        &serde_json::json!({ "confirm": true }),
+    )?)
+}
+
+fn confirm_retirement(preview: &serde_json::Value) -> Result<bool> {
+    if !std::io::stdin().is_terminal() {
+        bail!("refusing to retire master keys without --yes on a non-interactive terminal");
+    }
+    let retired = preview["retired"].as_u64().unwrap_or(0);
+    let remaining = preview["remaining"].as_u64().unwrap_or(0);
+    print!("Retire {retired} master key(s)? {remaining} will remain. Type 'yes' to continue: ");
+    std::io::Write::flush(&mut std::io::stdout())?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(matches!(answer.trim(), "y" | "Y" | "yes" | "YES" | "Yes"))
 }
 
 fn ai(control: &Control, command: AiCommand) -> Result<()> {
@@ -1174,7 +1210,20 @@ mod tests {
         let cli = Cli::try_parse_from(["octra", "secrets", "retire"]).unwrap();
         assert!(matches!(
             cli.command,
-            Command::Secrets(SecretsCommand::Retire)
+            Command::Secrets(SecretsCommand::Retire {
+                dry_run: false,
+                yes: false
+            })
+        ));
+
+        let cli =
+            Cli::try_parse_from(["octra", "secrets", "retire", "--dry-run", "--yes"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Secrets(SecretsCommand::Retire {
+                dry_run: true,
+                yes: true
+            })
         ));
     }
 }

@@ -60,6 +60,19 @@ pub struct SecretRetirementReport {
     pub remaining: usize,
 }
 
+/// Read-only preview of a master-key retirement pass.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SecretRetirementPreview {
+    /// Number of keys retirement would remove.
+    pub retired: usize,
+    /// Number of keys retirement would retain, including the active key.
+    pub remaining: usize,
+    /// Key ids that retirement would remove, in stable sorted order.
+    pub retired_key_ids: Vec<String>,
+    /// Key ids that retirement would retain, in stable sorted order.
+    pub retained_key_ids: Vec<String>,
+}
+
 /// Stable AES-GCM associated data for one stored secret column.
 pub(crate) fn secret_context(table: &str, row_id: &str, column: &str) -> String {
     format!("{table}|{row_id}|{column}")
@@ -411,6 +424,33 @@ impl Storage {
         Ok(SecretRotationReport { rotated })
     }
 
+    /// Returns the key ids that a retirement pass would remove and keep.
+    ///
+    /// This performs the same reference scan and v1 checks as
+    /// [`Self::retire_secrets`] but never mutates the key set.
+    pub async fn preview_secret_retirement(&self) -> Result<SecretRetirementPreview> {
+        let referenced = self.referenced_secret_key_ids().await?;
+        let all = self
+            .secrets
+            .key_ids()
+            .map_err(|error| Error::Storage(format!("cannot list master keys: {error}")))?;
+        let mut retired_key_ids = Vec::new();
+        let mut retained_key_ids = Vec::new();
+        for key_id in all {
+            if referenced.contains(&key_id) {
+                retained_key_ids.push(key_id);
+            } else {
+                retired_key_ids.push(key_id);
+            }
+        }
+        Ok(SecretRetirementPreview {
+            retired: retired_key_ids.len(),
+            remaining: retained_key_ids.len(),
+            retired_key_ids,
+            retained_key_ids,
+        })
+    }
+
     /// Retires master keys that are no longer referenced by any stored v2
     /// ciphertext. The active key and every key id found in an `enc:v2:`
     /// prefix are retained.
@@ -419,6 +459,23 @@ impl Storage {
     /// values carry no key id. Run a rotation or backfill first so every row
     /// records its key id.
     pub async fn retire_secrets(&self) -> Result<SecretRetirementReport> {
+        let referenced = self.referenced_secret_key_ids().await?;
+        let retired = self
+            .secrets
+            .retire(&referenced)
+            .map_err(|error| Error::Storage(format!("cannot retire master keys: {error}")))?;
+        let remaining = self
+            .secrets
+            .key_ids()
+            .map_err(|error| Error::Storage(format!("cannot list master keys: {error}")))?
+            .len();
+        tracing::info!(retired, remaining, "retired unreferenced master keys");
+        Ok(SecretRetirementReport { retired, remaining })
+    }
+
+    /// Collects every master-key id referenced by stored ciphertext and the
+    /// active key. Rejects legacy v1 values because they carry no key id.
+    async fn referenced_secret_key_ids(&self) -> Result<std::collections::HashSet<String>> {
         let mut referenced = std::collections::HashSet::new();
         for (table, id_column, columns) in SECRET_TABLES {
             let selected = columns.join(", ");
@@ -468,17 +525,7 @@ impl Storage {
         referenced.insert(self.secrets.active_key_id().map_err(|error| {
             Error::Storage(format!("cannot read the active master key id: {error}"))
         })?);
-        let retired = self
-            .secrets
-            .retire(&referenced)
-            .map_err(|error| Error::Storage(format!("cannot retire master keys: {error}")))?;
-        let remaining = self
-            .secrets
-            .key_ids()
-            .map_err(|error| Error::Storage(format!("cannot list master keys: {error}")))?
-            .len();
-        tracing::info!(retired, remaining, "retired unreferenced master keys");
-        Ok(SecretRetirementReport { retired, remaining })
+        Ok(referenced)
     }
 
     async fn reseal_table(
@@ -1081,6 +1128,30 @@ mod tests {
                 remaining: 1,
             }
         );
+    }
+
+    #[tokio::test]
+    async fn preview_reports_retirement_without_removing_keys() {
+        let storage = Storage::connect_in_memory().await.unwrap();
+        seed_keyauth(&storage, "preview-key").await;
+        let old_id = storage.secrets.active_key_id().unwrap();
+        storage.rotate_secrets().await.unwrap();
+        let new_id = storage.secrets.active_key_id().unwrap();
+        let before = storage.secrets.key_ids().unwrap();
+
+        let preview = storage.preview_secret_retirement().await.unwrap();
+        assert_eq!(preview.retired, 1);
+        assert_eq!(preview.remaining, 1);
+        assert_eq!(preview.retired_key_ids, vec![old_id.clone()]);
+        assert_eq!(preview.retained_key_ids, vec![new_id.clone()]);
+        assert_eq!(storage.secrets.key_ids().unwrap(), before);
+
+        storage.retire_secrets().await.unwrap();
+        let after = storage.preview_secret_retirement().await.unwrap();
+        assert_eq!(after.retired, 0);
+        assert_eq!(after.remaining, 1);
+        assert!(after.retired_key_ids.is_empty());
+        assert_eq!(after.retained_key_ids, vec![new_id]);
     }
 
     #[tokio::test]
