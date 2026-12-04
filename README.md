@@ -174,6 +174,12 @@ shows a sandbox banner, and preview never writes anything.
 ./scripts/check.sh
 ```
 
+The living-docs gate requires the pinned CLI. Install it once with:
+
+```bash
+./scripts/install-living-docs.sh
+```
+
 Or run each step individually:
 
 ```bash

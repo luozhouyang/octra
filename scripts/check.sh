@@ -3,11 +3,20 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-if command -v living-docs >/dev/null 2>&1; then
-    living-docs check .livingdocs
-else
-    echo "living-docs not installed; skipping the living-docs gate" >&2
+LIVING_DOCS_VERSION="${LIVING_DOCS_VERSION:-0.25.2}"
+
+if ! command -v living-docs >/dev/null 2>&1; then
+    echo "living-docs $LIVING_DOCS_VERSION is required; run scripts/install-living-docs.sh" >&2
+    exit 1
 fi
+
+installed_living_docs="$(living-docs --plain --version | awk '{print $2}')"
+if [[ "$installed_living_docs" != "$LIVING_DOCS_VERSION" ]]; then
+    echo "living-docs $LIVING_DOCS_VERSION is required (found $installed_living_docs); run scripts/install-living-docs.sh" >&2
+    exit 1
+fi
+
+living-docs check .livingdocs
 
 cargo fmt --all --check
 cargo clippy --workspace --exclude octra-desktop --all-targets -- -D warnings

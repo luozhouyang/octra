@@ -48,6 +48,25 @@ jobs:
       - name: Build and run WASM plugin tests
         run: bash scripts/test-wasm.sh
 
+  docs:
+    name: Living docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache living-docs
+        id: living-docs-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin/living-docs
+          key: living-docs-${{ runner.os }}-${{ hashFiles('scripts/install-living-docs.sh') }}
+      - name: Install living-docs
+        run: bash scripts/install-living-docs.sh
+      - name: Add living-docs to PATH
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Check living docs
+        run: living-docs check .livingdocs
+
   web:
     name: Web
     runs-on: ubuntu-latest
