@@ -75,6 +75,7 @@ struct Anthropic;
 struct Gemini;
 struct Vertex;
 struct Bedrock;
+struct OllamaNative;
 
 impl ProviderAdapter for OpenAiChat {
     fn protocol(&self) -> Protocol {
@@ -198,6 +199,23 @@ impl ProviderAdapter for Bedrock {
     }
 }
 
+/// Native Ollama serves `/api/chat` at the server root for both streaming and
+/// non-streaming requests.
+impl ProviderAdapter for OllamaNative {
+    fn protocol(&self) -> Protocol {
+        Protocol::OllamaNative
+    }
+
+    fn endpoint(
+        &self,
+        provider: &ProviderConfig,
+        _model: &str,
+        _stream: bool,
+    ) -> Result<String, GatewayError> {
+        checked_url(provider, "/api/chat")
+    }
+}
+
 fn checked_url(provider: &ProviderConfig, path: &str) -> Result<String, GatewayError> {
     let url = provider.url(path);
     if url.starts_with("http://") || url.starts_with("https://") {
@@ -217,6 +235,7 @@ pub fn for_protocol(protocol: Protocol) -> &'static dyn ProviderAdapter {
     static GEMINI: Gemini = Gemini;
     static VERTEX: Vertex = Vertex;
     static BEDROCK: Bedrock = Bedrock;
+    static OLLAMA_NATIVE: OllamaNative = OllamaNative;
     match protocol {
         Protocol::Openai => &OPENAI,
         Protocol::OpenaiResponses => &RESPONSES,
@@ -224,5 +243,6 @@ pub fn for_protocol(protocol: Protocol) -> &'static dyn ProviderAdapter {
         Protocol::Gemini => &GEMINI,
         Protocol::Vertex => &VERTEX,
         Protocol::Bedrock => &BEDROCK,
+        Protocol::OllamaNative => &OLLAMA_NATIVE,
     }
 }

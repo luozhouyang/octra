@@ -89,6 +89,11 @@ impl Upstream {
         if provider.sigv4.is_some() {
             return Ok(None);
         }
+        // A provider with no auth mode never attaches a credential; a stale
+        // `secret_ref` must not turn every request into a resolution error.
+        if provider.auth == crate::config::AuthType::None {
+            return Ok(None);
+        }
         if let Some(key) = &self.test_api_key_env {
             return Ok(Some(key.clone()));
         }
@@ -169,6 +174,9 @@ impl Upstream {
         if provider.sigv4.is_some() {
             return Ok(None);
         }
+        if provider.auth == crate::config::AuthType::None {
+            return Ok(None);
+        }
         if let Some(key) = &self.test_api_key_env {
             return Ok(Some(key.clone()));
         }
@@ -232,7 +240,12 @@ impl Upstream {
             // A total timeout would also cap the response body and kill long
             // SSE streams. Streaming relies on the connect timeout plus the
             // gateway's per-chunk idle timeout instead.
-            builder = builder.header(header::ACCEPT, "text/event-stream");
+            let accept = if provider.protocol == Protocol::OllamaNative {
+                "application/x-ndjson"
+            } else {
+                "text/event-stream"
+            };
+            builder = builder.header(header::ACCEPT, accept);
         } else {
             builder = builder.timeout(self.request_timeout);
         }
@@ -418,6 +431,7 @@ pub fn wire(protocol: Protocol) -> UpstreamProtocol {
         Protocol::Gemini => UpstreamProtocol::Gemini,
         Protocol::Vertex => UpstreamProtocol::Vertex,
         Protocol::Bedrock => UpstreamProtocol::Bedrock,
+        Protocol::OllamaNative => UpstreamProtocol::OllamaNative,
     }
 }
 
@@ -588,6 +602,45 @@ mod tests {
         assert_eq!(
             upstream.endpoint(&bad, "m", false).unwrap_err().kind,
             ErrorKind::Config
+        );
+    }
+
+    #[test]
+    fn unauthenticated_provider_ignores_a_stale_secret_ref() {
+        let upstream = Upstream::new(&OctraConfig::default());
+        let config = provider(
+            "ollama_native",
+            "none",
+            Some("env:OCTRA_TEST_UNSET_SECRET"),
+            None,
+        );
+        assert_eq!(config.auth, crate::config::AuthType::None);
+        assert!(
+            upstream.resolve_secret(&config).unwrap().is_none(),
+            "no header will be sent, so the secret must not be resolved"
+        );
+    }
+
+    #[test]
+    fn native_ollama_endpoint_is_api_chat_for_both_modes() {
+        let upstream = Upstream::new(&OctraConfig::default());
+        let native = provider("ollama_native", "", None, None);
+        assert_eq!(
+            upstream.endpoint(&native, "llama3.2", false).unwrap(),
+            "http://127.0.0.1:11434/api/chat"
+        );
+        assert_eq!(
+            upstream.endpoint(&native, "llama3.2", true).unwrap(),
+            "http://127.0.0.1:11434/api/chat"
+        );
+        assert_eq!(native.auth, crate::config::AuthType::None);
+        assert!(!native.requires_secret());
+
+        // The `ollama` preset keeps targeting the OpenAI-compatible surface.
+        let compatible = provider("ollama", "", None, None);
+        assert_eq!(
+            upstream.endpoint(&compatible, "llama3.2", false).unwrap(),
+            "http://127.0.0.1:11434/v1/chat/completions"
         );
     }
 

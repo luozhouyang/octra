@@ -10,6 +10,10 @@ pub enum Protocol {
     Gemini,
     Vertex,
     Bedrock,
+    /// Native Ollama `/api/chat` (JSON and NDJSON), distinct from the
+    /// OpenAI-compatible `/v1` surface exposed by the `ollama` preset.
+    #[serde(alias = "ollama-native", alias = "ollama_chat_native")]
+    OllamaNative,
 }
 
 impl Protocol {
@@ -21,6 +25,7 @@ impl Protocol {
             Protocol::Gemini => "gemini",
             Protocol::Vertex => "vertex",
             Protocol::Bedrock => "bedrock",
+            Protocol::OllamaNative => "ollama_native",
         }
     }
 
@@ -33,6 +38,9 @@ impl Protocol {
             "vertex" | "google-vertex" | "vertex-ai" | "vertex_ai" => Some(Protocol::Vertex),
             "bedrock" | "aws-bedrock" | "bedrock-runtime" | "bedrock_converse" => {
                 Some(Protocol::Bedrock)
+            }
+            "ollama_native" | "ollama-native" | "ollama_chat_native" | "ollama-chat-native" => {
+                Some(Protocol::OllamaNative)
             }
             _ => None,
         }
@@ -264,10 +272,35 @@ mod tests {
         assert_eq!(Protocol::parse("aws-bedrock"), Some(Protocol::Bedrock));
         assert_eq!(Protocol::parse("bedrock-runtime"), Some(Protocol::Bedrock));
         assert_eq!(Protocol::parse("bedrock_converse"), Some(Protocol::Bedrock));
+        assert_eq!(
+            Protocol::parse("ollama_native"),
+            Some(Protocol::OllamaNative)
+        );
+        assert_eq!(
+            Protocol::parse("ollama-native"),
+            Some(Protocol::OllamaNative)
+        );
+        assert_eq!(
+            Protocol::parse("ollama_chat_native"),
+            Some(Protocol::OllamaNative)
+        );
+        // The bare preset keeps meaning the OpenAI-compatible surface.
+        assert_eq!(Protocol::parse("ollama"), None);
         assert_eq!(Protocol::parse("grpc"), None);
         assert_eq!(Protocol::Anthropic.to_string(), "anthropic");
         assert_eq!(Protocol::Vertex.to_string(), "vertex");
         assert_eq!(Protocol::Bedrock.to_string(), "bedrock");
+        assert_eq!(Protocol::OllamaNative.to_string(), "ollama_native");
+    }
+
+    #[test]
+    fn ollama_native_serializes_and_accepts_aliases() {
+        let value = serde_json::to_value(Protocol::OllamaNative).unwrap();
+        assert_eq!(value, serde_json::json!("ollama_native"));
+        for alias in ["ollama_native", "ollama-native", "ollama_chat_native"] {
+            let parsed: Protocol = serde_json::from_value(serde_json::json!(alias)).unwrap();
+            assert_eq!(parsed, Protocol::OllamaNative, "alias {alias}");
+        }
     }
 
     #[test]

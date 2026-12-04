@@ -39,6 +39,9 @@ impl AuthType {
             }
             Protocol::Anthropic => AuthType::AnthropicApiKey,
             Protocol::Gemini => AuthType::Header,
+            // Native Ollama is unauthenticated by default; a provider record
+            // can still opt into a header via `config_json.auth_header`.
+            Protocol::OllamaNative => AuthType::None,
         }
     }
 }
@@ -429,6 +432,7 @@ pub fn default_base_url(protocol: Protocol) -> &'static str {
         Protocol::Gemini => "https://generativelanguage.googleapis.com/v1beta",
         Protocol::Vertex => "https://aiplatform.googleapis.com/v1",
         Protocol::Bedrock => "https://bedrock-runtime.us-east-1.amazonaws.com",
+        Protocol::OllamaNative => "http://127.0.0.1:11434",
     }
 }
 
@@ -451,6 +455,11 @@ fn protocol_alias(name: &str) -> Option<(&'static str, Option<&'static str>)> {
             Some("https://bedrock-runtime.us-east-1.amazonaws.com"),
         )),
         "ollama" => Some(("openai", Some("http://127.0.0.1:11434/v1"))),
+        // Native `/api/chat` wire; the bare `ollama` preset above stays on the
+        // OpenAI-compatible `/v1` surface.
+        "ollama-native" | "ollama-chat-native" => {
+            Some(("ollama_native", Some("http://127.0.0.1:11434")))
+        }
         "vllm" => Some(("openai", Some("http://127.0.0.1:8000/v1"))),
         "lmstudio" | "lm-studio" => Some(("openai", Some("http://127.0.0.1:1234/v1"))),
         "groq" => Some(("openai", Some("https://api.groq.com/openai/v1"))),
@@ -478,7 +487,12 @@ pub fn is_local_url(url: &str) -> bool {
 /// append `/chat/completions` or `/messages` itself.
 pub fn normalize_base_url(raw: &str) -> String {
     let mut url = raw.trim().trim_end_matches('/').to_string();
-    for suffix in ["/chat/completions", "/completions", "/messages"] {
+    for suffix in [
+        "/chat/completions",
+        "/completions",
+        "/messages",
+        "/api/chat",
+    ] {
         if let Some(stripped) = url.strip_suffix(suffix) {
             url = stripped.trim_end_matches('/').to_string();
             break;
@@ -545,6 +559,10 @@ mod tests {
         assert_eq!(
             normalize_base_url("http://127.0.0.1:1234"),
             "http://127.0.0.1:1234"
+        );
+        assert_eq!(
+            normalize_base_url("http://127.0.0.1:11434/api/chat"),
+            "http://127.0.0.1:11434"
         );
     }
 
@@ -727,6 +745,50 @@ mod tests {
             converse.base_url,
             "https://bedrock-runtime.us-east-1.amazonaws.com"
         );
+    }
+
+    #[test]
+    fn ollama_native_preset_is_unauthenticated_and_keeps_ollama_unchanged() {
+        let native = ProviderConfig::from_record(&record("ollama_native", "", None, "")).unwrap();
+        assert_eq!(native.protocol, Protocol::OllamaNative);
+        assert_eq!(native.base_url, "http://127.0.0.1:11434");
+        assert_eq!(native.auth, AuthType::None);
+        assert!(!native.requires_secret());
+
+        for protocol in ["ollama-native", "ollama_chat_native"] {
+            let native = ProviderConfig::from_record(&record(protocol, "", None, "")).unwrap();
+            assert_eq!(native.protocol, Protocol::OllamaNative, "{protocol}");
+            assert_eq!(native.auth, AuthType::None, "{protocol}");
+        }
+
+        // The existing preset keeps the OpenAI-compatible `/v1` surface.
+        let compatible = ProviderConfig::from_record(&record("ollama", "", None, "")).unwrap();
+        assert_eq!(compatible.protocol, Protocol::Openai);
+        assert_eq!(compatible.base_url, "http://127.0.0.1:11434/v1");
+
+        // A record with an auth_ref can still opt into a header explicitly.
+        let opted_in = ProviderConfig::from_record(&record(
+            "ollama_native",
+            "header",
+            Some("http://127.0.0.1:11434"),
+            r#"{"auth_header":"x-api-key"}"#,
+        ))
+        .unwrap();
+        assert_eq!(opted_in.auth, AuthType::Header);
+        assert_eq!(opted_in.auth_header.as_deref(), Some("x-api-key"));
+    }
+
+    #[test]
+    fn ollama_native_wire_alias_overrides_a_recorded_protocol() {
+        let config = ProviderConfig::from_record(&record(
+            "ollama",
+            "",
+            Some("http://127.0.0.1:9000"),
+            r#"{"wire":"ollama_native"}"#,
+        ))
+        .unwrap();
+        assert_eq!(config.protocol, Protocol::OllamaNative);
+        assert_eq!(config.base_url, "http://127.0.0.1:9000");
     }
 
     #[test]

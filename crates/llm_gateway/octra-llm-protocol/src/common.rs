@@ -79,6 +79,8 @@ pub enum UpstreamProtocol {
     Vertex,
     /// Bedrock uses AWS event-stream framing, not SSE.
     Bedrock,
+    /// Native Ollama streams application/x-ndjson, one object per line.
+    OllamaNative,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +108,11 @@ impl StreamCodec {
     pub const GEMINI: StreamCodec = StreamCodec {
         protocol: UpstreamProtocol::Gemini,
         accept: "text/event-stream",
+    };
+
+    pub const OLLAMA_NATIVE: StreamCodec = StreamCodec {
+        protocol: UpstreamProtocol::OllamaNative,
+        accept: "application/x-ndjson",
     };
 }
 

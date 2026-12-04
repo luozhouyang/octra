@@ -12,6 +12,7 @@ pub mod anthropic;
 pub mod bedrock;
 pub mod common;
 pub mod gemini;
+pub mod ollama_native;
 pub mod openai;
 pub mod openai_responses;
 
@@ -48,6 +49,7 @@ pub fn decode_request(protocol: Protocol, value: serde_json::Value) -> ProtocolR
         Protocol::Anthropic => anthropic::request::decode_request(value),
         Protocol::Gemini | Protocol::Vertex => gemini::request::decode_request(value),
         Protocol::Bedrock => bedrock::request::decode_request(value),
+        Protocol::OllamaNative => ollama_native::request::decode_request(value),
     }
 }
 
@@ -61,6 +63,7 @@ pub fn encode_request(
         Protocol::Anthropic => anthropic::request::encode_request(request),
         Protocol::Gemini | Protocol::Vertex => gemini::request::encode_request(request),
         Protocol::Bedrock => bedrock::request::encode_request(request),
+        Protocol::OllamaNative => ollama_native::request::encode_request(request),
     }
 }
 
@@ -74,6 +77,7 @@ pub fn decode_response(
         Protocol::Anthropic => anthropic::response::decode_response(value),
         Protocol::Gemini | Protocol::Vertex => gemini::response::decode_response(value),
         Protocol::Bedrock => bedrock::response::decode_response(value),
+        Protocol::OllamaNative => ollama_native::response::decode_response(value),
     }
 }
 
@@ -87,6 +91,7 @@ pub fn encode_response(
         Protocol::Anthropic => anthropic::response::encode_response(response),
         Protocol::Gemini | Protocol::Vertex => gemini::response::encode_response(response),
         Protocol::Bedrock => bedrock::response::encode_response(response),
+        Protocol::OllamaNative => ollama_native::response::encode_response(response),
     }
 }
 
@@ -98,6 +103,7 @@ pub fn stream_decoder(protocol: Protocol) -> Box<dyn StreamDecoder + Send> {
         Protocol::Anthropic => Box::new(anthropic::stream::Decoder::new()),
         Protocol::Gemini | Protocol::Vertex => Box::new(gemini::stream::Decoder::new()),
         Protocol::Bedrock => Box::new(bedrock::stream::Decoder::new()),
+        Protocol::OllamaNative => Box::new(ollama_native::stream::Decoder::new()),
     }
 }
 
@@ -120,6 +126,7 @@ pub fn stream_encoder_with_usage(
         Protocol::Anthropic => Box::new(anthropic::stream::Encoder::new()),
         Protocol::Gemini | Protocol::Vertex => Box::new(gemini::stream::Encoder::new()),
         Protocol::Bedrock => Box::new(bedrock::stream::Encoder::new()),
+        Protocol::OllamaNative => Box::new(ollama_native::stream::Encoder::new()),
     }
 }
 
@@ -131,6 +138,7 @@ pub fn encode_error(protocol: Protocol, error: &GatewayError) -> serde_json::Val
         Protocol::Anthropic => anthropic::response::error_body(error),
         Protocol::Gemini | Protocol::Vertex => gemini::response::error_body(error),
         Protocol::Bedrock => bedrock::response::error_body(error),
+        Protocol::OllamaNative => ollama_native::response::error_body(error),
     }
 }
 
@@ -142,6 +150,7 @@ pub fn encode_stream_error(protocol: Protocol, error: &GatewayError) -> Vec<SseF
         Protocol::Anthropic => anthropic::response::error_frames(error),
         Protocol::Gemini | Protocol::Vertex => gemini::response::error_frames(error),
         Protocol::Bedrock => bedrock::response::error_frames(error),
+        Protocol::OllamaNative => ollama_native::response::error_frames(error),
     }
 }
 

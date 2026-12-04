@@ -353,6 +353,8 @@ fn auth_type_for(protocol: &str) -> &'static str {
     match protocol.trim().to_ascii_lowercase().as_str() {
         "anthropic" | "claude" => "anthropic",
         "gemini" | "google" => "header",
+        // Native Ollama is unauthenticated unless a header is configured.
+        "ollama_native" | "ollama-native" | "ollama_chat_native" | "ollama-chat-native" => "none",
         "ollama" | "vllm" | "lmstudio" | "lm-studio" | "groq" | "openrouter" | "deepseek"
         | "together" | "fireworks" | "openai-compatible" | "openai-chat" | "bedrock"
         | "aws-bedrock" | "bedrock-runtime" | "bedrock-converse" | "bedrock_converse" => "bearer",
@@ -366,4 +368,23 @@ fn is_non_empty_object(value: &Value) -> bool {
 
 fn empty_object() -> Value {
     Value::Object(serde_json::Map::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_ollama_maps_to_no_auth() {
+        for protocol in [
+            "ollama_native",
+            "ollama-native",
+            "ollama_chat_native",
+            "ollama-chat-native",
+        ] {
+            assert_eq!(auth_type_for(protocol), "none", "{protocol}");
+        }
+        // The OpenAI-compatible preset keeps its bearer credential.
+        assert_eq!(auth_type_for("ollama"), "bearer");
+    }
 }

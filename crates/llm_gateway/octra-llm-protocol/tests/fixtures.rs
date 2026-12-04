@@ -675,6 +675,314 @@ fn openai_reasoning_content_is_preserved() {
 }
 
 #[test]
+fn ollama_native_request_fixture_decodes_to_ir() {
+    use octra_llm_core::Protocol;
+    let request = decode_request(
+        Protocol::OllamaNative,
+        fixture_json("ollama/chat-request.json"),
+    )
+    .unwrap();
+
+    assert_eq!(request.model, "llama3.2:3b");
+    assert_eq!(
+        request.system,
+        SystemPrompt::text("You are a concise assistant.")
+    );
+    assert_eq!(request.stream, Some(false));
+    assert_eq!(request.temperature, Some(0.2));
+    assert_eq!(request.top_p, Some(0.9));
+    assert_eq!(request.top_k, Some(40));
+    assert_eq!(request.max_tokens, Some(128));
+    assert_eq!(request.stop, vec!["END".to_string()]);
+    assert_eq!(
+        request.response_format,
+        Some(serde_json::json!({"type": "json_object"}))
+    );
+    assert_eq!(request.reasoning_effort.as_deref(), Some("low"));
+    assert_eq!(request.extra.get("seed"), Some(&serde_json::json!(42)));
+    assert_eq!(
+        request.extra.get("keep_alive"),
+        Some(&serde_json::json!("5m"))
+    );
+    assert_eq!(request.extra.get("think"), Some(&serde_json::json!("low")));
+    assert_eq!(
+        request.extra.get("ollama_options"),
+        Some(&serde_json::json!({"num_ctx": 8192}))
+    );
+
+    assert_eq!(request.messages.len(), 3);
+    let user = &request.messages[0];
+    assert_eq!(user.role, Role::User);
+    let parts = &user.content.as_ref().unwrap().parts;
+    assert_eq!(parts[0].as_text(), Some("What is in this image?"));
+    match &parts[1] {
+        ContentPart::Image(image) => {
+            assert!(matches!(
+                &image.data,
+                Some(octra_llm_core::AttachmentData::Base64 { data })
+                    if data == "iVBORw0KGgoAAAANSUhEUg=="
+            ));
+        }
+        other => panic!("unexpected part {other:?}"),
+    }
+
+    let assistant = &request.messages[1];
+    match &assistant.assistant[0] {
+        AssistantContent::ToolCall {
+            id,
+            name,
+            arguments,
+            ..
+        } => {
+            assert_eq!(id, "call_0");
+            assert_eq!(name, "get_weather");
+            assert_eq!(arguments, &serde_json::json!({"city": "Paris"}));
+        }
+        other => panic!("unexpected block {other:?}"),
+    }
+
+    let tool = &request.messages[2];
+    assert_eq!(tool.role, Role::Tool);
+    assert_eq!(tool.tool_results[0].name.as_deref(), Some("get_weather"));
+    assert_eq!(tool.tool_results[0].tool_call_id, "call_0");
+    assert_eq!(
+        tool.tool_results[0].content.as_text(),
+        Some("{\"temperature\":21}")
+    );
+
+    assert_eq!(request.tools.len(), 1);
+    assert_eq!(
+        request.tools[0].function.as_ref().unwrap().name,
+        "get_weather"
+    );
+}
+
+#[test]
+fn ollama_native_request_round_trips() {
+    use octra_llm_core::Protocol;
+    let original = fixture_json("ollama/chat-request.json");
+    let request = decode_request(Protocol::OllamaNative, original).unwrap();
+    let encoded = encode_request(Protocol::OllamaNative, &request).unwrap();
+
+    assert_eq!(encoded["messages"][0]["role"], "system");
+    assert_eq!(
+        encoded["messages"][0]["content"],
+        "You are a concise assistant."
+    );
+    assert_eq!(
+        encoded["messages"][1]["images"][0],
+        "iVBORw0KGgoAAAANSUhEUg=="
+    );
+    // Native tool arguments are objects, not JSON-encoded strings.
+    assert_eq!(
+        encoded["messages"][2]["tool_calls"][0]["function"]["arguments"],
+        serde_json::json!({"city": "Paris"})
+    );
+    assert_eq!(encoded["messages"][3]["tool_name"], "get_weather");
+    assert!(encoded["messages"][3].get("tool_call_id").is_none());
+    assert_eq!(encoded["options"]["temperature"], 0.2);
+    assert_eq!(encoded["options"]["top_p"], 0.9);
+    assert_eq!(encoded["options"]["top_k"], 40);
+    assert_eq!(encoded["options"]["num_predict"], 128);
+    assert_eq!(encoded["options"]["stop"], serde_json::json!(["END"]));
+    assert_eq!(encoded["options"]["seed"], 42);
+    assert_eq!(encoded["options"]["num_ctx"], 8192);
+    assert_eq!(encoded["format"], "json");
+    assert_eq!(encoded["think"], "low");
+    assert_eq!(encoded["keep_alive"], "5m");
+    assert_eq!(encoded["stream"], false);
+
+    let again = decode_request(Protocol::OllamaNative, encoded).unwrap();
+    assert_eq!(again.messages, request.messages);
+    assert_eq!(again.system, request.system);
+    assert_eq!(again.max_tokens, request.max_tokens);
+    assert_eq!(again.response_format, request.response_format);
+}
+
+#[test]
+fn ollama_native_response_fixture_decodes_to_ir() {
+    use octra_llm_core::Protocol;
+    let response = decode_response(
+        Protocol::OllamaNative,
+        fixture_json("ollama/chat-response.json"),
+    )
+    .unwrap();
+
+    assert_eq!(response.id, "ollama-2024-11-20T12:00:00Z");
+    assert_eq!(response.model, "llama3.2:3b");
+    assert_eq!(response.text(), "It is sunny in Paris.");
+    assert_eq!(response.finish_reason, FinishReason::ToolCalls);
+    assert_eq!(
+        response.usage,
+        Usage {
+            input_tokens: 42,
+            output_tokens: 17,
+            ..Usage::default()
+        }
+    );
+    assert!(matches!(
+        &response.message.assistant[0],
+        AssistantContent::Reasoning { text, .. } if text == "I should check the weather."
+    ));
+    assert!(matches!(
+        &response.message.assistant[2],
+        AssistantContent::ToolCall { id, name, arguments, .. }
+            if id == "call_0"
+                && name == "get_weather"
+                && arguments == &serde_json::json!({"city": "Paris"})
+    ));
+    let reasoning = response.reasoning.as_ref().expect("reasoning summary");
+    assert_eq!(reasoning.text, "I should check the weather.");
+    assert_eq!(
+        response.extra.get("created_at"),
+        Some(&serde_json::json!("2024-11-20T12:00:00Z"))
+    );
+}
+
+#[test]
+fn ollama_native_response_round_trips() {
+    use octra_llm_core::Protocol;
+    let response = decode_response(
+        Protocol::OllamaNative,
+        fixture_json("ollama/chat-response.json"),
+    )
+    .unwrap();
+    let encoded = encode_response(Protocol::OllamaNative, &response).unwrap();
+
+    assert_eq!(encoded["model"], "llama3.2:3b");
+    assert_eq!(encoded["message"]["content"], "It is sunny in Paris.");
+    assert_eq!(
+        encoded["message"]["thinking"],
+        "I should check the weather."
+    );
+    assert_eq!(
+        encoded["message"]["tool_calls"][0]["function"]["arguments"],
+        serde_json::json!({"city": "Paris"})
+    );
+    assert_eq!(encoded["done"], true);
+    assert_eq!(encoded["done_reason"], "stop");
+    assert_eq!(encoded["prompt_eval_count"], 42);
+    assert_eq!(encoded["eval_count"], 17);
+
+    let again = decode_response(Protocol::OllamaNative, encoded).unwrap();
+    assert_eq!(again.message, response.message);
+    assert_eq!(again.finish_reason, response.finish_reason);
+    assert_eq!(again.usage, response.usage);
+}
+
+fn decode_ollama_ndjson(chunks: &[&[u8]]) -> Vec<StreamEvent> {
+    let mut framer = octra_llm_protocol::ollama_native::stream::NdjsonFramer::new();
+    let mut decoder = stream_decoder(octra_llm_core::Protocol::OllamaNative);
+    let mut events = Vec::new();
+    for chunk in chunks {
+        for line in framer.push(chunk) {
+            let line = line.expect("framed NDJSON line");
+            events.extend(decoder.decode_chunk(&line).unwrap());
+        }
+    }
+    events.extend(decoder.finish());
+    events
+}
+
+fn assert_ollama_stream_events(events: &[StreamEvent]) {
+    assert_eq!(
+        events[0],
+        StreamEvent::MessageStart {
+            id: "ollama-2024-11-20T12:00:00Z".into(),
+            model: "llama3.2:3b".into(),
+        }
+    );
+    let text: String = events
+        .iter()
+        .filter_map(|event| match event {
+            StreamEvent::TextDelta { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(text, "It is sunny.");
+    let reasoning: String = events
+        .iter()
+        .filter_map(|event| match event {
+            StreamEvent::ReasoningDelta { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reasoning, "Let me check the weather.");
+    assert!(events.iter().any(|event| matches!(
+        event,
+        StreamEvent::ToolCallStart { id, name, .. }
+            if id == "call_0" && name == "get_weather"
+    )));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        StreamEvent::ToolCallDelta { arguments, .. }
+            if arguments == r#"{"city":"Paris"}"#
+    )));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, StreamEvent::Usage(_)))
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, StreamEvent::Finish { .. }))
+            .count(),
+        1
+    );
+    assert!(events.contains(&StreamEvent::Finish {
+        reason: FinishReason::ToolCalls
+    }));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        StreamEvent::Usage(usage) if usage.input_tokens == 42 && usage.output_tokens == 17
+    )));
+}
+
+#[test]
+fn ollama_native_stream_fixture_decodes() {
+    let fixture = fixture("ollama/chat-stream.ndjson");
+    let events = decode_ollama_ndjson(&[fixture.as_bytes()]);
+    assert_ollama_stream_events(&events);
+}
+
+#[test]
+fn ollama_native_stream_frames_arbitrary_chunk_boundaries() {
+    let fixture = fixture("ollama/chat-stream.ndjson");
+    let bytes = fixture.as_bytes();
+    for split in 0..=bytes.len() {
+        let events = decode_ollama_ndjson(&[&bytes[..split], &bytes[split..]]);
+        assert_ollama_stream_events(&events);
+    }
+    // One byte per chunk is the worst case for incremental framing.
+    let chunks: Vec<&[u8]> = bytes.chunks(1).collect();
+    assert_ollama_stream_events(&decode_ollama_ndjson(&chunks));
+}
+
+#[test]
+fn ollama_native_stream_reencodes_to_openai_sse() {
+    let fixture = fixture("ollama/chat-stream.ndjson");
+    let mut out = Vec::new();
+    let mut encoder = stream_encoder(octra_llm_core::Protocol::Openai);
+    for event in decode_ollama_ndjson(&[fixture.as_bytes()]) {
+        for frame in encoder.encode(&event).unwrap() {
+            out.extend_from_sse(frame);
+        }
+    }
+    for frame in encoder.finish().unwrap() {
+        out.extend_from_sse(frame);
+    }
+    let text = render(&out);
+    assert!(text.contains(r#""object":"chat.completion.chunk""#));
+    assert!(text.contains(r#""content":"It is ""#));
+    assert!(text.contains(r#""name":"get_weather""#));
+    assert!(text.contains(r#""finish_reason":"tool_calls""#));
+    assert!(text.trim_end().ends_with("data: [DONE]"));
+}
+
+#[test]
 fn invalid_payloads_are_rejected() {
     assert!(
         decode_request(

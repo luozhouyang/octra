@@ -20,7 +20,7 @@ use octra_llm_plugin_types::{
     LlmAction, LlmLogContext, LlmPlugin, LlmPluginFactory, LlmPluginResult, LlmRequestContext,
     LlmResponseSource, LlmStreamContext, LlmStreamResult,
 };
-use octra_storage::{LlmUsageInput, LlmVirtualKeyInput};
+use octra_storage::{LlmProviderRecord, LlmUsageInput, LlmVirtualKeyInput};
 use serde_json::json;
 use tower::ServiceExt;
 
@@ -132,6 +132,87 @@ async fn openai_to_openai_non_streaming() {
     assert_eq!(usage[0].output_tokens, 7);
     assert_eq!(usage[0].protocol.as_deref(), Some("openai"));
     assert_eq!(usage[0].model_id.as_deref(), Some("m"));
+}
+
+#[test]
+fn azure_openai_config_uses_api_key_header_and_query() {
+    use octra_config::OctraConfig;
+    use octra_llm_gateway::LlmUpstream;
+    use octra_llm_gateway::config::{AuthType, ProviderConfig};
+
+    let record = LlmProviderRecord {
+        id: "azure".into(),
+        name: "azure".into(),
+        kind: "openai".into(),
+        protocol: "openai".into(),
+        auth_type: String::new(),
+        base_url: Some("https://example.openai.azure.com/openai/deployments/gpt-4o".into()),
+        secret_ref: None,
+        priority: 0,
+        config_json: r#"{"auth_header":"api-key","query":{"api-version":"2024-10-21"}}"#.into(),
+        enabled: true,
+        created_at: String::new(),
+        updated_at: String::new(),
+    };
+    let config = ProviderConfig::from_record(&record).unwrap();
+    assert_eq!(config.protocol, octra_llm_core::Protocol::Openai);
+    assert_eq!(config.auth, AuthType::Header);
+    assert_eq!(config.auth_header.as_deref(), Some("api-key"));
+    assert_eq!(
+        config.query,
+        vec![("api-version".to_string(), "2024-10-21".to_string())]
+    );
+
+    let upstream = LlmUpstream::new(&OctraConfig::default());
+    assert_eq!(
+        upstream.endpoint(&config, "gpt-4o", false).unwrap(),
+        "https://example.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21"
+    );
+}
+
+#[tokio::test]
+async fn azure_openai_end_to_end_sends_api_key_not_bearer() {
+    let harness = Harness::new().await;
+    let upstream = MockUpstream::start(&harness.config, openai_upstream_text).await;
+    // Azure routes by deployment in the base URL; `api-version` is a query
+    // parameter rather than a header.
+    let base_url = format!("{}/openai/deployments/gpt-4o", upstream.base_url);
+    let provider = harness
+        .provider_with_config(
+            "azure-openai",
+            "openai",
+            &base_url,
+            "",
+            0,
+            r#"{"auth_header":"api-key","query":{"api-version":"2024-10-21"}}"#,
+        )
+        .await;
+    harness.route_to("octra-azure", &[(provider, 0, 1)]).await;
+
+    let (status, _, body) = post_json(
+        harness.data_router(),
+        COMPLETION_PATH,
+        &[],
+        openai_body("octra-azure", false),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_eq!(
+        body["choices"][0]["message"]["content"],
+        "Hello from OpenAI"
+    );
+    assert_eq!(body["usage"]["prompt_tokens"], 11);
+
+    let request = &upstream.requests()[0];
+    assert_eq!(
+        request.path,
+        "/v1/openai/deployments/gpt-4o/chat/completions"
+    );
+    assert_eq!(request.query.as_deref(), Some("api-version=2024-10-21"));
+    assert_eq!(request.header("api-key"), Some("test-key"));
+    assert_eq!(request.header("authorization"), None);
+    assert_eq!(request.body["model"], "m");
 }
 
 #[tokio::test]

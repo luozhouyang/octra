@@ -35,6 +35,7 @@ pub const MESSAGES_PATH: &str = "/v1/messages";
 pub struct Captured {
     pub method: Method,
     pub path: String,
+    pub query: Option<String>,
     pub headers: HeaderMap,
     pub body: Value,
 }
@@ -63,6 +64,21 @@ pub fn test_upstream(config: &OctraConfig) -> LlmUpstream {
 
 impl MockUpstream {
     pub async fn start(config: &OctraConfig, handler: fn(Captured) -> Response) -> Self {
+        Self::spawn(config, handler, true, "/v1").await
+    }
+
+    /// Root-mounted upstream that accepts unauthenticated requests. Native
+    /// Ollama servers live at the server root and usually need no credential.
+    pub async fn start_open(config: &OctraConfig, handler: fn(Captured) -> Response) -> Self {
+        Self::spawn(config, handler, false, "").await
+    }
+
+    async fn spawn(
+        config: &OctraConfig,
+        handler: fn(Captured) -> Response,
+        require_auth: bool,
+        base_suffix: &str,
+    ) -> Self {
         let captured: Arc<Mutex<Vec<Captured>>> = Arc::new(Mutex::new(Vec::new()));
         let app = Router::new()
             .route("/{*path}", any(capture))
@@ -70,6 +86,7 @@ impl MockUpstream {
                 captured: captured.clone(),
                 handler,
                 upstream: test_upstream(config),
+                require_auth,
             });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -77,7 +94,7 @@ impl MockUpstream {
             let _ = axum::serve(listener, app).await;
         });
         Self {
-            base_url: format!("http://{address}/v1"),
+            base_url: format!("http://{address}{base_suffix}"),
             captured,
             handle,
         }
@@ -152,6 +169,7 @@ async fn embedding_capture(
     let request = Captured {
         method,
         path: uri.path().to_string(),
+        query: uri.query().map(str::to_string),
         headers,
         body: serde_json::from_slice(&body).unwrap_or(Value::Null),
     };
@@ -164,6 +182,7 @@ struct HandlerState {
     captured: Arc<Mutex<Vec<Captured>>>,
     handler: fn(Captured) -> Response,
     upstream: LlmUpstream,
+    require_auth: bool,
 }
 
 async fn capture(
@@ -176,15 +195,20 @@ async fn capture(
     let request = Captured {
         method,
         path: uri.path().to_string(),
+        query: uri.query().map(str::to_string),
         headers: headers.clone(),
         body: serde_json::from_slice(&body).unwrap_or(Value::Null),
     };
-    if let Some(expected) = state.upstream.test_key() {
+    if state.require_auth
+        && let Some(expected) = state.upstream.test_key()
+    {
         let bearer = format!("Bearer {expected}");
         let authorized = headers.get("authorization").and_then(|v| v.to_str().ok())
             == Some(bearer.as_str())
             || headers.get("x-api-key").and_then(|v| v.to_str().ok()) == Some(expected)
-            || headers.get("x-goog-api-key").and_then(|v| v.to_str().ok()) == Some(expected);
+            || headers.get("x-goog-api-key").and_then(|v| v.to_str().ok()) == Some(expected)
+            // Azure OpenAI: `config_json.auth_header: "api-key"`.
+            || headers.get("api-key").and_then(|v| v.to_str().ok()) == Some(expected);
         if !authorized {
             return json_status(
                 StatusCode::UNAUTHORIZED,
@@ -305,6 +329,15 @@ pub fn sse_response(body: String) -> Response {
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "text/event-stream")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+/// A native Ollama NDJSON response body.
+pub fn ndjson_response(body: String) -> Response {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/x-ndjson")
         .body(Body::from(body))
         .unwrap()
 }

@@ -1,0 +1,58 @@
+{
+  "model": "llama3.2:3b",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a concise assistant."
+    },
+    {
+      "role": "user",
+      "content": "What is in this image?",
+      "images": ["iVBORw0KGgoAAAANSUhEUg=="]
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "function": {
+            "name": "get_weather",
+            "arguments": {"city": "Paris"}
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": "{\"temperature\":21}",
+      "tool_name": "get_weather"
+    }
+  ],
+  "stream": false,
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "get_weather",
+        "description": "Get the weather for a city",
+        "parameters": {
+          "type": "object",
+          "properties": {"city": {"type": "string"}},
+          "required": ["city"]
+        }
+      }
+    }
+  ],
+  "options": {
+    "temperature": 0.2,
+    "top_p": 0.9,
+    "top_k": 40,
+    "num_predict": 128,
+    "stop": ["END"],
+    "seed": 42,
+    "num_ctx": 8192
+  },
+  "format": "json",
+  "think": "low",
+  "keep_alive": "5m"
+}

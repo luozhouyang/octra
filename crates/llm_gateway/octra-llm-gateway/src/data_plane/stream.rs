@@ -541,10 +541,11 @@ async fn apply_error_chain(
     }
 }
 
-/// Upstream streaming framing: SSE for most providers, AWS event-stream for
-/// Bedrock ConverseStream.
+/// Upstream streaming framing: SSE for most providers, NDJSON for native
+/// Ollama and AWS event-stream for Bedrock ConverseStream.
 enum Framing {
     Sse(SseDecoder),
+    Ndjson(octra_llm_protocol::ollama_native::stream::NdjsonFramer),
     Bedrock(octra_llm_protocol::bedrock::eventstream::Framer),
 }
 
@@ -561,6 +562,9 @@ impl Framing {
             Protocol::Bedrock => {
                 Framing::Bedrock(octra_llm_protocol::bedrock::eventstream::Framer::new())
             }
+            Protocol::OllamaNative => {
+                Framing::Ndjson(octra_llm_protocol::ollama_native::stream::NdjsonFramer::new())
+            }
             _ => Framing::Sse(SseDecoder::new()),
         }
     }
@@ -568,6 +572,7 @@ impl Framing {
     fn overflowed(&self) -> bool {
         match self {
             Framing::Sse(decoder) => decoder.overflowed(),
+            Framing::Ndjson(framer) => framer.overflowed(),
             Framing::Bedrock(_) => false,
         }
     }
@@ -596,6 +601,11 @@ impl Framing {
                     .collect(),
                 Err(error) => vec![Err(error)],
             },
+            Framing::Ndjson(framer) => framer
+                .push(bytes)
+                .into_iter()
+                .map(|line| line.map(|data| FramedPayload { event: None, data }))
+                .collect(),
         }
     }
 }
@@ -1519,6 +1529,22 @@ mod tests {
         let frame = frames.into_iter().next().unwrap().unwrap();
         assert_eq!(frame.event.as_deref(), Some("message_stop"));
         assert_eq!(frame.data, r#"{"type":"message_stop"}"#);
+    }
+
+    #[test]
+    fn ndjson_framing_yields_raw_lines() {
+        let mut framing = Framing::for_protocol(Protocol::OllamaNative);
+        assert!(framing.push(br#"{"done":false}"#).is_empty());
+        let frames = framing.push(b"\n{\"done\":true}\n");
+        assert_eq!(frames.len(), 2);
+        let mut frames = frames.into_iter();
+        let first = frames.next().unwrap().unwrap();
+        assert_eq!(first.event, None);
+        assert_eq!(first.data, r#"{"done":false}"#);
+        let second = frames.next().unwrap().unwrap();
+        assert_eq!(second.event, None);
+        assert_eq!(second.data, r#"{"done":true}"#);
+        assert!(!framing.overflowed());
     }
 
     #[test]

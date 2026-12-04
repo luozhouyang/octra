@@ -1928,6 +1928,7 @@ fn ai_auth_type(protocol: &str) -> &'static str {
     match protocol.trim().to_ascii_lowercase().as_str() {
         "anthropic" => "anthropic",
         "gemini" => "header",
+        "ollama_native" | "ollama-native" | "ollama_chat_native" | "ollama-chat-native" => "none",
         _ => "bearer",
     }
 }
@@ -2074,4 +2075,22 @@ async fn ai_oauth_delete(
         .map_err(ApiError::from_storage)?;
     state.oauth.invalidate(&account.id);
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_ollama_control_records_use_no_auth() {
+        for protocol in [
+            "ollama_native",
+            "ollama-native",
+            "ollama_chat_native",
+            "ollama-chat-native",
+        ] {
+            assert_eq!(ai_auth_type(protocol), "none", "{protocol}");
+        }
+        assert_eq!(ai_auth_type("ollama"), "bearer");
+    }
 }
