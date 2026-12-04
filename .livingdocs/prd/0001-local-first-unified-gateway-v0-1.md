@@ -2,7 +2,7 @@
 type: PRD
 title: Local-first unified gateway v0.1
 description: Deliver one local daemon that unifies API, LLM, and MCP gateways with safe agent onboarding, SQLite persistence, an extensible plugin system, and a live desktop console.
-status: Draft
+status: Accepted
 timestamp: 2026-11-07T12:40:00Z
 ---
 
@@ -172,12 +172,12 @@ Open follow-ups after the v0.1 closure pass (not acceptance blockers):
 
 ## Open questions
 
-- What p95 proxy-overhead budget should R2 hold, and which benchmark enforces it? Resolve with an ADR before publishing a performance claim.
 - Should the desktop console grow more operational views, or remain a live console with targeted typed-form editors plus the Admin API as the management surface?
 - Which embedding provider preset should be recommended for local-first installs, and should semantic cache reuse the global `llm.semantic_embedding` config instead of its per-policy embedding block?
 - Which OAuth providers should get first-class presets instead of raw `config_json.oauth` documents?
 - Which Kong MCP capability should be added next: CEL ACLs, OpenAPI conversion modes, per-server routes, or notifications?
-- Should the v0.1 PRD be accepted once the acceptance criteria are demonstrated, or amended per capability?
+
+The v0.1 PRD was accepted on 2026-12-05; the performance-budget question was resolved by [ADR 0023](../adr/0023-set-the-api-proxy-p95-overhead-budget.md).
 
 ## Related
 
