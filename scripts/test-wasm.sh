@@ -16,6 +16,9 @@ fi
 cargo component build --release \
     --manifest-path examples/plugins/consumer-quota/Cargo.toml
 
+cargo component build --release \
+    --manifest-path examples/plugins/lifecycle-probe/Cargo.toml
+
 cargo test -p octra-api-plugin-wasm -- --ignored --test-threads=1
 cargo test -p octra-api-gateway --test plugins -- \
     --ignored wasm_admin:: --test-threads=1
