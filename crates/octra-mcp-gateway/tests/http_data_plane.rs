@@ -4681,6 +4681,202 @@ async fn conversion_serializes_styles_cookies_and_non_json_bodies() {
 }
 
 #[tokio::test]
+async fn conversion_accepts_openapi_31_edge_cases_and_serializes_requests() {
+    let api = start_api_mock().await;
+    let gateway = Gateway::new().await;
+    let document = json!({
+        "openapi": "3.1.0",
+        "info": {"title": "Next", "version": "1.0.0"},
+        "servers": [{"url": format!("{}/api", api.url())}],
+        "components": {
+            "pathItems": {
+                "Things": {
+                    "get": {
+                        "operationId": "listThings",
+                        "parameters": [
+                            {
+                                "name": "status",
+                                "in": "query",
+                                "schema": {"type": ["string", "null"], "examples": ["open", "closed"]}
+                            },
+                            {
+                                "name": "count",
+                                "in": "query",
+                                "schema": {"type": "integer", "exclusiveMinimum": 0}
+                            },
+                            {
+                                "name": "kind",
+                                "in": "query",
+                                "schema": {"type": "string", "const": "widget"}
+                            },
+                            {
+                                "name": "raw",
+                                "in": "query",
+                                "allowReserved": true,
+                                "schema": {"type": "string"}
+                            },
+                            {
+                                "name": "filter",
+                                "in": "query",
+                                "style": "deepObject",
+                                "explode": true,
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "meta": {"type": "object"},
+                                        "tags": {"type": "array"}
+                                    }
+                                }
+                            }
+                        ],
+                        "responses": {"200": {"description": "ok"}}
+                    }
+                }
+            }
+        },
+        "paths": {
+            "/things": {"$ref": "#/components/pathItems/Things", "summary": "Things"},
+            "/upload": {
+                "post": {
+                    "operationId": "upload",
+                    "requestBody": {
+                        "required": true,
+                        "content": {
+                            "multipart/form-data": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "file": {"type": "string", "contentMediaType": "image/png"}
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "responses": {"200": {"description": "ok"}}
+                }
+            }
+        }
+    })
+    .to_string();
+    let server =
+        create_conversion_server(&gateway, "next", "conversion-listener", document, None).await;
+    assert_eq!(server["tool_count"], 2, "{server}");
+    let server_id = server["id"].as_str().unwrap();
+
+    let (status, tools) = gateway
+        .control(
+            "GET",
+            &format!("/api/v1/mcp/tools?server_id={server_id}"),
+            json!(null),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{tools}");
+    let tools = tools.as_array().unwrap();
+    let list = tools
+        .iter()
+        .find(|tool| tool["name"] == "listThings")
+        .expect("listThings tool");
+    assert_eq!(list["http_path"], "/things");
+    assert_eq!(
+        list["schema"]["properties"]["query_status"]["nullable"],
+        true
+    );
+    assert_eq!(
+        list["schema"]["properties"]["query_status"]["example"],
+        "open"
+    );
+    assert_eq!(
+        list["schema"]["properties"]["query_status"]["x-octra-examples"],
+        json!(["open", "closed"])
+    );
+    assert_eq!(
+        list["schema"]["properties"]["query_count"]["exclusiveMinimum"],
+        true
+    );
+    assert_eq!(list["schema"]["properties"]["query_count"]["minimum"], 0.0);
+    assert_eq!(
+        list["schema"]["properties"]["query_kind"]["enum"],
+        json!(["widget"])
+    );
+    let upload = tools
+        .iter()
+        .find(|tool| tool["name"] == "upload")
+        .expect("upload tool");
+    assert_eq!(
+        upload["schema"]["properties"]["body"]["properties"]["file"]["x-contentMediaType"],
+        "image/png"
+    );
+
+    let session = gateway.open_session(None).await;
+    let (status, body) = gateway
+        .rpc(
+            &session,
+            json!(2),
+            "tools/call",
+            json!({
+                "name": "next__listThings",
+                "arguments": {
+                    "query_status": "open",
+                    "query_count": 3,
+                    "query_kind": "widget",
+                    "query_raw": "x&y#z",
+                    "query_filter": {
+                        "meta": {"owner": {"id": "42"}},
+                        "tags": ["a", "b"]
+                    }
+                }
+            }),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let request = api.state.requests.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(request.path, "/api/things");
+    for expected in [
+        "status=open",
+        "count=3",
+        "kind=widget",
+        // `&` is preserved by allowReserved; `#` is escaped by URL syntax.
+        "raw=x&y%23z",
+        "filter%5Bmeta%5D%5Bowner%5D%5Bid%5D=42",
+        "filter%5Btags%5D%5B0%5D=a",
+        "filter%5Btags%5D%5B1%5D=b",
+    ] {
+        assert!(request.query.contains(expected), "{}", request.query);
+    }
+
+    let (status, body) = gateway
+        .rpc(
+            &session,
+            json!(3),
+            "tools/call",
+            json!({
+                "name": "next__upload",
+                "arguments": {"body": {"file": {"content_base64": "aGk="}}}
+            }),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let request = api.state.requests.lock().unwrap().last().cloned().unwrap();
+    let content_type = request
+        .headers
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    assert!(
+        content_type.starts_with("multipart/form-data; boundary="),
+        "{content_type}"
+    );
+    let multipart_body = request.body.as_str().unwrap_or_default();
+    assert!(
+        multipart_body.contains("Content-Type: image/png"),
+        "{multipart_body}"
+    );
+    assert!(multipart_body.contains("hi"), "{multipart_body}");
+}
+
+#[tokio::test]
 async fn conversion_resolves_local_and_http_external_refs() {
     let api = start_api_mock().await;
     let gateway = Gateway::new().await;

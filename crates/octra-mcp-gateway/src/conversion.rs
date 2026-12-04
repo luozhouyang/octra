@@ -10,7 +10,9 @@
 //! query, header, and cookie parameters using the OpenAPI styles, request
 //! bodies in JSON, form-urlencoded, multipart, or plain text, and external
 //! `$ref` values resolved from local files or HTTP(S) URLs. Local component
-//! `$ref` values in schemas are preserved rather than inlined.
+//! `$ref` values in schemas are preserved rather than inlined. OpenAPI 3.1
+//! schema constructs are normalized into their closest 3.0 shape before
+//! `openapiv3` deserialization (see `openapi_compat`).
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -412,7 +414,8 @@ fn parse_document_value(document: &str) -> Result<Value, String> {
         })
 }
 
-fn openapi_from_value(value: Value) -> Result<OpenAPI, String> {
+fn openapi_from_value(mut value: Value) -> Result<OpenAPI, String> {
+    crate::openapi_compat::normalize_document(&mut value);
     let openapi: OpenAPI =
         serde_json::from_value(value).map_err(|err| format!("invalid OpenAPI document: {err}"))?;
     validate_version(openapi)
@@ -1757,18 +1760,7 @@ fn push_query_parameter(
         "deepObject" => {
             if let Value::Object(object) = value {
                 for (key, value) in object {
-                    let deep_name = format!("{name}[{key}]");
-                    if let Value::Object(nested) = value {
-                        for (nested_key, nested_value) in nested {
-                            push(
-                                query,
-                                format!("{deep_name}[{nested_key}]"),
-                                scalar_text(nested_value),
-                            );
-                        }
-                    } else {
-                        push(query, deep_name, scalar_text(value));
-                    }
+                    push_deep_object(query, format!("{name}[{key}]"), value, 1, allow_reserved);
                 }
             } else {
                 push(query, name.to_string(), scalar_text(value));
@@ -1799,6 +1791,55 @@ fn push_query_parameter(
             };
             push(query, name.to_string(), value);
         }
+    }
+}
+
+/// Maximum number of `name[a][b]...` bracket segments serialized for a
+/// `deepObject` query parameter. Objects or arrays nested deeper than this are
+/// sent as a JSON string under the last reachable path. The bound keeps a
+/// pathological caller payload from producing an unbounded query string.
+const DEEP_OBJECT_MAX_DEPTH: usize = 6;
+
+/// Serializes one `deepObject` branch recursively.
+///
+/// `path` already contains `depth` bracket segments. Objects and arrays add a
+/// segment per property/index while `depth < DEEP_OBJECT_MAX_DEPTH`; anything
+/// at or beyond the bound is serialized with [`scalar_text`] (objects as JSON).
+fn push_deep_object(
+    query: &mut Vec<QueryPair>,
+    path: String,
+    value: &Value,
+    depth: usize,
+    allow_reserved: bool,
+) {
+    match value {
+        Value::Object(object) if depth < DEEP_OBJECT_MAX_DEPTH => {
+            for (key, value) in object {
+                push_deep_object(
+                    query,
+                    format!("{path}[{key}]"),
+                    value,
+                    depth + 1,
+                    allow_reserved,
+                );
+            }
+        }
+        Value::Array(items) if depth < DEEP_OBJECT_MAX_DEPTH => {
+            for (index, value) in items.iter().enumerate() {
+                push_deep_object(
+                    query,
+                    format!("{path}[{index}]"),
+                    value,
+                    depth + 1,
+                    allow_reserved,
+                );
+            }
+        }
+        other => query.push(QueryPair {
+            name: path,
+            value: scalar_text(other),
+            allow_reserved,
+        }),
     }
 }
 
@@ -2029,15 +2070,19 @@ fn percent_encode(value: &str) -> String {
 fn percent_encode_allow_reserved(value: &str) -> String {
     let mut encoded = String::with_capacity(value.len());
     for byte in value.bytes() {
+        // RFC 6570 reserved expansion: gen-delims and sub-delims are all
+        // preserved, plus `%` so already-encoded input is not double-encoded.
         let reserved = matches!(
             byte,
             b':' | b'/'
                 | b'?'
+                | b'#'
                 | b'['
                 | b']'
                 | b'@'
                 | b'!'
                 | b'$'
+                | b'&'
                 | b'\''
                 | b'('
                 | b')'
@@ -2534,6 +2579,165 @@ paths:
     }
 
     #[test]
+    fn conversion_normalizes_openapi_31_schema_constructs() {
+        let document = json!({
+            "openapi": "3.1.0",
+            "info": {"title": "Compat", "version": "1"},
+            "servers": [{"url": "https://api.example.test"}],
+            "paths": {
+                "/compat": {
+                    "get": {
+                        "operationId": "compat",
+                        "parameters": [
+                            {"name": "status", "in": "query", "schema": {"type": ["string", "null"]}},
+                            {"name": "flavor", "in": "query", "schema": {"type": ["string", "integer"]}},
+                            {"name": "nothing", "in": "query", "schema": {"type": ["null"]}},
+                            {
+                                "name": "limit",
+                                "in": "query",
+                                "schema": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "exclusiveMaximum": 100
+                                }
+                            },
+                            {"name": "kind", "in": "query", "schema": {"type": "string", "const": "widget"}},
+                            {"name": "tag", "in": "query", "schema": {"type": "string", "examples": ["a", "b"]}},
+                            {"name": "anything", "in": "query", "schema": true},
+                            {"name": "never", "in": "query", "schema": false}
+                        ],
+                        "responses": {"200": {"description": "ok"}}
+                    }
+                },
+                "/body": {
+                    "post": {
+                        "operationId": "compatBody",
+                        "requestBody": {
+                            "required": true,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "file": {
+                                                "type": "string",
+                                                "contentMediaType": "image/png",
+                                                "contentEncoding": "base64"
+                                            },
+                                            "payload": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "type": {"type": ["string", "null"]}
+                                                },
+                                                "additionalProperties": false,
+                                                "example": {"type": ["not-a-type"]}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "responses": {"200": {"description": "ok"}}
+                    }
+                }
+            }
+        })
+        .to_string();
+        let tools = parse_openapi(&document).unwrap();
+        let compat = tools.iter().find(|tool| tool.name == "compat").unwrap();
+        let property = |name: &str| &compat.schema["properties"][name];
+        assert_eq!(
+            property("query_status"),
+            &json!({"type": "string", "nullable": true})
+        );
+        assert_eq!(
+            property("query_flavor"),
+            &json!({"type": "string", "x-octra-union-types": ["string", "integer"]})
+        );
+        assert_eq!(
+            property("query_nothing"),
+            &json!({"type": "string", "nullable": true, "x-octra-null-only": true})
+        );
+        let limit = property("query_limit");
+        assert_eq!(limit["type"], "integer");
+        assert_eq!(limit["exclusiveMinimum"], true);
+        assert_eq!(limit["exclusiveMaximum"], true);
+        assert_eq!(limit["minimum"].as_f64(), Some(0.0));
+        assert_eq!(limit["maximum"].as_f64(), Some(100.0));
+        assert_eq!(
+            property("query_kind"),
+            &json!({"type": "string", "enum": ["widget"]})
+        );
+        assert_eq!(
+            property("query_tag"),
+            &json!({"type": "string", "example": "a", "x-octra-examples": ["a", "b"]})
+        );
+        assert_eq!(property("query_anything"), &json!({}));
+        assert_eq!(property("query_never"), &json!({"not": {}}));
+
+        let body = tools.iter().find(|tool| tool.name == "compatBody").unwrap();
+        let body = &body.schema["properties"]["body"];
+        assert_eq!(
+            body["properties"]["file"]["x-contentMediaType"],
+            "image/png"
+        );
+        assert_eq!(body["properties"]["file"]["x-contentEncoding"], "base64");
+        assert_eq!(body["properties"]["payload"]["additionalProperties"], false);
+        assert_eq!(
+            body["properties"]["payload"]["example"],
+            json!({"type": ["not-a-type"]})
+        );
+        assert_eq!(
+            body["properties"]["payload"]["properties"]["type"],
+            json!({"type": "string", "nullable": true})
+        );
+    }
+
+    #[test]
+    fn conversion_resolves_local_component_path_items() {
+        let document = json!({
+            "openapi": "3.1.0",
+            "info": {"title": "Path items", "version": "1"},
+            "servers": [{"url": "https://api.example.test"}],
+            "components": {
+                "pathItems": {
+                    "Things": {
+                        "summary": "Shared things",
+                        "get": {
+                            "operationId": "listThings",
+                            "parameters": [
+                                {"name": "tag", "in": "query", "schema": {"type": "string"}}
+                            ],
+                            "responses": {"200": {"description": "ok"}}
+                        }
+                    },
+                    "Things/More": {
+                        "get": {
+                            "operationId": "moreThings",
+                            "responses": {"200": {"description": "ok"}}
+                        }
+                    }
+                }
+            },
+            "paths": {
+                "/things": {
+                    "$ref": "#/components/pathItems/Things",
+                    "description": "Sibling description"
+                },
+                "/escaped": {"$ref": "#/components/pathItems/Things~1More"}
+            }
+        })
+        .to_string();
+        let tools = parse_openapi(&document).unwrap();
+        assert_eq!(tools.len(), 2);
+        let things = tools.iter().find(|tool| tool.name == "listThings").unwrap();
+        assert_eq!(things.http_path, "/things");
+        assert_eq!(things.http_config["parameters"][0]["name"], "tag");
+        let escaped = tools.iter().find(|tool| tool.name == "moreThings").unwrap();
+        assert_eq!(escaped.http_path, "/escaped");
+    }
+
+    #[test]
     fn rejects_invalid_empty_and_unsupported_documents() {
         for document in [
             "",
@@ -2825,6 +3029,87 @@ paths:
         assert!(url.contains("deep%5Bnested%5D%5Bfirst%5D=Alex"), "{url}");
         assert!(url.contains("raw=/v1/a%20b"), "{url}");
         assert!(!url.contains("raw=%2Fv1"), "{url}");
+    }
+
+    #[test]
+    fn conversion_preserves_reserved_characters_for_allow_reserved_queries() {
+        assert_eq!(percent_encode_allow_reserved("x&y#z"), "x&y#z");
+        assert_eq!(percent_encode("x&y#z"), "x%26y%23z");
+
+        let cases = [(true, "raw=x&y%23z"), (false, "raw=x%26y%23z")];
+        for (allow_reserved, expected) in cases {
+            let config = json!({
+                "base_url": "https://api.example.test",
+                "parameters": [{
+                    "arg": "query_raw",
+                    "name": "raw",
+                    "in": "query",
+                    "style": "form",
+                    "explode": true,
+                    "allow_reserved": allow_reserved,
+                }],
+                "body": false
+            });
+            let request = build_http_request(
+                &http_tool_with(config, "GET", "/items"),
+                &json!({"query_raw": "x&y#z"}),
+            )
+            .unwrap();
+            // `&` stays literal with allowReserved; `#` is always escaped by
+            // URL serialization because it would otherwise start the fragment.
+            assert!(
+                request.url.contains(expected),
+                "allow_reserved={allow_reserved}: {}",
+                request.url
+            );
+        }
+    }
+
+    #[test]
+    fn conversion_serializes_deep_objects_recursively_with_a_depth_bound() {
+        let config = json!({
+            "base_url": "https://api.example.test",
+            "parameters": [{
+                "arg": "query_deep",
+                "name": "deep",
+                "in": "query",
+                "style": "deepObject",
+                "explode": true,
+            }],
+            "body": false
+        });
+        let request = build_http_request(
+            &http_tool_with(config.clone(), "GET", "/items"),
+            &json!({"query_deep": {
+                "meta": {"owner": {"id": "42"}},
+                "tags": ["a", "b"]
+            }}),
+        )
+        .unwrap();
+        let url = &request.url;
+        assert!(
+            url.contains("deep%5Bmeta%5D%5Bowner%5D%5Bid%5D=42"),
+            "{url}"
+        );
+        assert!(url.contains("deep%5Btags%5D%5B0%5D=a"), "{url}");
+        assert!(url.contains("deep%5Btags%5D%5B1%5D=b"), "{url}");
+
+        let deep = json!({"a": {"b": {"c": {"d": {"e": {"f": {"g": "deep"}}}}}}});
+        let request = build_http_request(
+            &http_tool_with(config, "GET", "/items"),
+            &json!({"query_deep": deep}),
+        )
+        .unwrap();
+        let url = &request.url;
+        // Six bracket segments are serialized; the object at the sixth level
+        // is JSON-stringified instead of adding a seventh segment.
+        assert!(
+            url.contains(
+                "deep%5Ba%5D%5Bb%5D%5Bc%5D%5Bd%5D%5Be%5D%5Bf%5D=%7B%22g%22%3A%22deep%22%7D"
+            ),
+            "{url}"
+        );
+        assert!(!url.contains("%5Bg%5D"), "{url}");
     }
 
     #[test]

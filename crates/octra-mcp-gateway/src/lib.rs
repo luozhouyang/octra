@@ -12,6 +12,7 @@ pub mod conversion;
 pub mod data;
 pub mod http;
 mod net_guard;
+mod openapi_compat;
 pub mod servers;
 pub mod stdio;
 
