@@ -1,0 +1,13 @@
+name: Octra
+version: 1.0.0
+schema: v1
+models:
+  - name: octra-default
+    provider: openai
+    model: octra-default
+    apiBase: http://127.0.0.1:8080/v1
+    apiKey: octra-REPLACE_WITH_YOUR_VIRTUAL_KEY
+    roles:
+      - chat
+      - edit
+      - apply

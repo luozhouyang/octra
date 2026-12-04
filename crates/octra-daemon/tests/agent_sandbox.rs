@@ -125,7 +125,7 @@ async fn sandbox_mode_keeps_writes_under_the_sandbox_home() {
 async fn sandbox_apply_restore_round_trips_all_agents() {
     let home = tempfile::tempdir().unwrap();
     let binaries = tempfile::tempdir().unwrap();
-    for binary in ["claude", "codex", "opencode"] {
+    for binary in ["claude", "codex", "opencode", "cn", "cline"] {
         write_fake_binary(binaries.path(), binary);
     }
 
@@ -163,6 +163,35 @@ base_url = "https://api.openai.com/v1"
   "$schema": "https://opencode.ai/config.json",
   "provider": {
     "anthropic": {"npm": "@ai-sdk/anthropic", "name": "Anthropic"}
+  }
+}"#,
+        ),
+        (
+            "continue",
+            r#"name: Personal
+version: 1.0.0
+schema: v1
+models:
+  - name: gpt-4o
+    provider: openai
+    model: gpt-4o
+    apiBase: https://api.openai.com/v1
+rules:
+  - Be concise
+"#,
+        ),
+        (
+            "cline",
+            r#"{
+  "version": 1,
+  "lastUsedProvider": "cline",
+  "modes": {},
+  "providers": {
+    "cline": {
+      "settings": {"provider": "cline", "model": "anthropic/claude-sonnet-4.6"},
+      "updatedAt": "2026-01-01T00:00:00.000Z",
+      "tokenSource": "oauth"
+    }
   }
 }"#,
         ),

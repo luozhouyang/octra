@@ -84,9 +84,9 @@ Environment variables: `OCTRA_HOME`, `OCTRA_CONTROL_BIND`, `OCTRA_GATEWAY_BIND`,
 
 ## Connect coding agents
 
-Claude Code, Codex CLI, and OpenCode can use Octra as their LLM endpoint. Create
-an LLM route whose `virtual_model_id` matches the model name the agent sends,
-then create a virtual key for the agent:
+Claude Code, Codex CLI, OpenCode, Continue, and Cline can use Octra as their LLM
+endpoint. Create an LLM route whose `virtual_model_id` matches the model name
+the agent sends, then create a virtual key for the agent:
 
 ```bash
 pnpm cli keys create --name claude-code --consumer <consumer-id> \
@@ -96,8 +96,8 @@ pnpm cli keys create --name claude-code --consumer <consumer-id> \
 Put the returned `octra-...` key in the agent's settings. The control token
 (`control.token`, port 8081) is an admin credential and must never be given to
 an agent. See [examples/agents/README.md](./examples/agents/README.md) for the
-control-plane setup, Claude Code / Codex / OpenCode templates, rate-limit
-headers, and key rotation.
+control-plane setup, Claude Code / Codex / OpenCode / Continue / Cline
+templates, rate-limit headers, and key rotation.
 
 ### Testing without touching real configs
 
@@ -110,8 +110,8 @@ sandbox_path = "/tmp/octra-agent-bin"
 ```
 
 `sandbox_home` replaces the real user home for detection, reads and writes.
-`sandbox_path` is searched for `claude`, `codex` and `opencode`; fake
-executables are enough. When it is omitted, the real `PATH` is used. The
+`sandbox_path` is searched for `claude`, `codex`, `opencode`, `cn` and `cline`;
+fake executables are enough. When it is omitted, the real `PATH` is used. The
 control API reports the mode at `GET /api/v1/agents/mode`, the Agents page
 shows a sandbox banner, and preview never writes anything.
 
@@ -127,7 +127,7 @@ shows a sandbox banner, and preview never writes anything.
 - MCP Gateway: Streamable HTTP and stdio upstreams, Kong-shaped server `type`/`sources`/`route_path`, global and per-server `/mcp` JSON-RPC endpoints with sessions, server-default and per-tool ACLs with consumer/group/default scopes and CEL `allow_when`/`deny_when`, OIDC JWKS/discovery/introspection auth strategies plus MCP API keys, JSON/YAML OpenAPI conversion with cookie/multipart/form/parameter styles and external refs, live server-initiated notification forwarding with `tools/list_changed` refresh, tool discovery and aggregation with a `<server>__<tool>` namespace, and invocation audit rows.
 - Plugins: native and WASM (API and LLM) plugin runtimes, plugin-owned SQLite storage, config schemas, per-instance metrics and latency percentiles, durable plugin events with `/admin/events/stats` delivery metrics, optional OTLP/HTTP JSON metric export, scheduled jobs, and shared rate-limit/budget counters.
 - AI-native LLM control plane (Phase 47, AI-native only): `ai_*` schema, `octra-ai-config` compiler, `AiStore`, `/api/v1/ai/*` CRUD, validate/preview/apply/revisions/rollback, revision snapshots, transactional replace, per-target model metadata (context, capabilities, pricing), built-in policy execution for every policy type (rate limit, budget guard, PII, model map, param override, system prompt, request audit, think tags, PromptGuard, PromptCompress, SemanticCache), `semantic` target routing over AI-native descriptions with optional OpenAI-compatible embeddings and lexical fallback, provider `config_json.query` parameters and protocol presets (Ollama, vLLM, LM Studio, Groq, OpenRouter, DeepSeek, Together, Fireworks, Claude, Google, Vertex, Bedrock, OpenAI-compatible), Vertex and Bedrock Converse adapters with optional SigV4, streaming cache population and SSE replay (disabled when reversible PII redaction is active), AI-native account OAuth with exposed status, desktop controls, and a loopback callback listener, request-audit `cache_status` and cache/routing logs, full CRUD CLI with inline/stdin/file JSON bodies, and a desktop AI Control page with typed forms for providers, accounts, models, targets, policies, and attachments. Stored OAuth tokens, KeyAuth keys, BasicAuth passwords, and JWT secrets are sealed with AES-256-GCM under an OS-keychain-backed master key and can be rotated and retired. The legacy model tables, `/admin/llm/*` model endpoints, `legacy`/`shadow`/`on` modes, and import-legacy path are removed without backward compatibility.
-- Agent integration: detects Claude Code, Codex and OpenCode, previews and applies the Octra provider into their native config files, and restores backups atomically.
+- Agent integration: detects Claude Code, Codex, OpenCode, Continue, and Cline, previews and applies the Octra provider into their native config files, and restores backups atomically.
 - CLI: `status`, `services`/`routes`/`upstreams`/`targets` CRUD, `mcp` servers/tools/keys/ACLs CRUD, `policies` consumer-policy CRUD, `reload`, `doctor`, `keys`, `usage`, and `ai` status/actions plus full CRUD for providers, accounts, models, targets, policies, and attachments.
 - Tauri 2 + React desktop app with a shadcn-style component set and Tailwind CSS v4 design tokens for dark and light modes; AI Control, API Gateway, MCP, and consumer policies use typed forms, the Tauri host can start/stop/restart a bundled daemon sidecar, and every console page reads the local control plane.
 - Dual workspace and CI (Rust fmt/clippy/test; frontend typecheck/test/build).
@@ -137,7 +137,7 @@ shows a sandbox banner, and preview never writes anything.
 - Additional vendor-specific protocol adapters beyond OpenAI, Anthropic,
   OpenAI Responses, Gemini, Vertex, and Bedrock Converse. Bedrock supports
   API-key bearer auth and optional SigV4.
-- Agent discovery / config adapter / bridge for agents beyond the three
+- Agent discovery / config adapter / bridge for agents beyond the five
   supported adapters.
 - Full reference-model parity where justified: OpenAPI 3.1 edge cases,
   MCP resource/prompt subscriptions or notification replay, and session

@@ -86,6 +86,20 @@ Copy `opencode/opencode.json` to the project root or your OpenCode config
 location, then export `OCTRA_API_KEY`. It uses the OpenAI-compatible
 `/v1/chat/completions` endpoint.
 
+### Continue
+
+Copy `continue/config.yaml` into `~/.continue/config.yaml`, the default path for
+the Continue CLI (`cn`), then replace the placeholder key. Continue uses the
+OpenAI-compatible `/v1/chat/completions` endpoint, and the model is assigned
+the `chat`, `edit`, and `apply` roles.
+
+### Cline
+
+Merge `cline/providers.json` into `~/.cline/data/settings/providers.json`, or
+copy it when you have no existing file, then replace the placeholder key. The
+`openai-compatible` entry is selected as the active provider and uses
+`/v1/chat/completions`; other providers and modes are left unchanged.
+
 ## 4. Rate limits and rotation
 
 - `/v1/models` is filtered by the consumer/virtual-key `allowed_models`.
