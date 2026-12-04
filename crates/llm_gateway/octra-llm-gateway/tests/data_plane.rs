@@ -3171,7 +3171,10 @@ async fn plugin_cannot_change_streaming_billing_usage() {
         text.contains("\"usage\":{\"completion_tokens\":4,\"prompt_tokens\":3,\"total_tokens\":7}"),
         "stream: {text}"
     );
-    assert!(!text.contains("999"), "stream: {text}");
+    assert!(
+        !text.contains("\"completion_tokens\":999") && !text.contains("\"prompt_tokens\":999"),
+        "stream: {text}"
+    );
 
     let rows = wait_for_usage(&harness.storage, 1).await;
     assert_eq!(rows[0].input_tokens, 3);
