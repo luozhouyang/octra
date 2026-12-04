@@ -159,7 +159,6 @@ Open follow-ups after the v0.1 closure pass (not acceptance blockers):
 
 1. **Performance budget.** The p95 proxy-overhead budget and benchmark remain open; resolve them in a dedicated ADR before publishing a performance claim.
 2. **Reference conformance breadth.** `crates/octra-daemon/tests/reference_conformance.rs` covers the directly observable boundaries; product exclusions that cannot be observed in code remain documentation-only assertions in the reference view.
-3. **Living-docs upgrade.** The gate pins the CLI version; evaluating newer living-docs releases is a maintenance task. Version 0.38.0 currently reports pre-existing index and superseded-callout violations in this bundle, so the gate stays on 0.25.2 until a dedicated migration.
 
 ## Success metrics
 
@@ -181,9 +180,9 @@ Open follow-ups after the v0.1 closure pass (not acceptance blockers):
 
 ## Related
 
-- Constitution: [/constitution.md](/constitution.md)
-- ADRs: [/adr/index.md](/adr/index.md)
-- Architecture: [/architecture/index.md](/architecture/index.md)
-- Reference models: [/architecture/reference-models.md](/architecture/reference-models.md)
-- LLM control-plane design: [/adr/0018-model-the-llm-control-plane-on-ai-native-entities.md](/adr/0018-model-the-llm-control-plane-on-ai-native-entities.md), [/architecture/llm-control-plane.md](/architecture/llm-control-plane.md)
+- Constitution: [Constitution](../constitution.md)
+- ADRs: [ADR index](../adr/index.md)
+- Architecture: [Architecture index](../architecture/index.md)
+- Reference models: [Reference models](../architecture/reference-models.md)
+- LLM control-plane design: [ADR 0018](../adr/0018-model-the-llm-control-plane-on-ai-native-entities.md), [LLM Control Plane](../architecture/llm-control-plane.md)
 - Issues: none yet.

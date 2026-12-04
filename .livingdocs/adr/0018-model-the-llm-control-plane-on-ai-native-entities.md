@@ -151,8 +151,6 @@ The control plane remains local: SQLite is the source of truth, the daemon compi
 
 ## Amendment
 
-## Amendment
-
 2026-11-09: Two implementation constraints are narrower than this record's original wording:
 
 - Redis-backed rate limiting is not an implemented optional adapter. API rate-limiting `cluster` and `redis` policies are rejected at configuration time; only the bounded local policy is supported. The local-first no-required-Redis decision is unchanged.

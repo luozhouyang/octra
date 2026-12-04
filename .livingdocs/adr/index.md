@@ -28,6 +28,6 @@ Records move to **Accepted** when their verification criteria are met and the ma
 
 ## Superseded
 
-_History only. Do not act on these records — run `living-docs read` for what is in force._
+_History only. Do not act on these records._
 
 * [0012 — Use Kong-style plugin phases and scopes](0012-use-kong-style-plugin-phases-and-scopes.md) - Superseded by [0019](0019-use-kong-plugin-phases-for-the-api-gateway.md)

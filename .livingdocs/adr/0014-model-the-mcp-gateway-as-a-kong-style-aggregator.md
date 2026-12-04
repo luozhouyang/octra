@@ -103,6 +103,4 @@ We will model the MCP gateway as a Kong-style aggregator with Octra's local-firs
 
 ## Amendment
 
-## Amendment
-
 2026-11-09: The Context paragraph that says Octra does not convert arbitrary REST APIs into MCP tools is superseded by this record's Decision and the implementation. The gateway supports `conversion-listener` and `conversion-only` servers that generate HTTP tools from inline or fetched OpenAPI 3.x JSON/YAML, including local `document_base_dir` references confined to that root. The aggregator, session, ACL, OIDC, stdio, notification, and audit decisions in this record are unchanged.

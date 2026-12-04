@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-LIVING_DOCS_VERSION="${LIVING_DOCS_VERSION:-0.25.2}"
+LIVING_DOCS_VERSION="${LIVING_DOCS_VERSION:-0.38.0}"
 
 if ! command -v living-docs >/dev/null 2>&1; then
     echo "living-docs $LIVING_DOCS_VERSION is required; run scripts/install-living-docs.sh" >&2

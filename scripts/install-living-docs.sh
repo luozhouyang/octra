@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${LIVING_DOCS_VERSION:-0.25.2}"
+VERSION="${LIVING_DOCS_VERSION:-0.38.0}"
 PREFIX="${LIVING_DOCS_PREFIX:-$HOME/.local}"
 BIN="$PREFIX/bin/living-docs"
 REPOSITORY="https://github.com/ejklock/living-docs-skill"
