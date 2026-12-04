@@ -3,7 +3,7 @@ type: ADR
 title: Host-authoritative usage accounting
 description: Capture billing usage before the LLM plugin chain, keep usage and cost host-owned, and expose the computed cost to the log stage without adding new hooks.
 owner: luozhouyang
-status: Proposed
+status: Accepted
 timestamp: 2026-11-10T00:20:00Z
 ---
 

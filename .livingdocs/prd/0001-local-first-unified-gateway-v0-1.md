@@ -57,7 +57,7 @@ The API gateway is the catch-all data-plane handler. It supports:
 - Kong-style services, routes, upstreams, and targets.
 - Route matching on protocol, host, path (prefix or regex), method, and headers; ordering by `regex_priority`, longest path, then id.
 - Round-robin, weighted round-robin, and consistent hashing; passive and active health checks.
-- Retries for idempotent methods, bounded by service retries and the attempt budget.
+- Retries for idempotent methods, and connect-failure retries for non-idempotent methods, bounded by service retries and the attempt budget.
 - API-key, basic-auth, JWT, and ACL plugins; consumer groups; trusted-proxy client IP resolution.
 - Kong's seven plugin phases (certificate, rewrite, access, response, header filter, body filter, log; certificate dormant until TLS) and the 12-level scope precedence matrix. Request bodies are read whole in access; response bodies use chunk/EOF body filtering.
 - Request/response transformation, CORS, rate limiting, circuit breaking, IP restriction, request-size limiting, and request termination.
@@ -68,7 +68,7 @@ The API gateway is the catch-all data-plane handler. It supports:
 The LLM gateway accepts OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and Gemini requests; converts them through the canonical IR; and returns the response in the ingress protocol. Its HTTP front door is the API gateway: the supported OpenAI, Anthropic, and Gemini endpoint paths are exact API routes to the in-process `llm-gateway` service, so CORS, IP restriction, and correlation ID run through the normal API plugin phases. There is no separate public LLM listener and no broad `/v1` catch-all. It supports:
 
 - Virtual models and routing groups with priority rounds, weighted targets, and fallback.
-- Strategies `priority`, `order`, `rotate`/`round_robin`, `smart`, `usage`, `quota`, `pace`, and `intent`.
+- Strategies `priority`, `weighted`, `order`, `rotate`/`round_robin`, `manual`, `weight`, `fast`, `cheap`, `free`, `drain`, `expiring`, `usage`, `quota`, `smart`, `pace`, `intent`, and `semantic`, matching `ROUTING_STRATEGIES`.
 - Provider accounts with static `env:`/`file:` secrets or OAuth tokens, quota, cooldown, pacing, and EWMA health.
 - Consumer policies (`allowed_models`, `allowed_providers`) and virtual-key permissions (`allowed_models`, `allowed_providers`, `allowed_accounts`, hourly/daily/weekly/monthly token or cost limits).
 - Usage, cost, hourly rollups, and retention.
@@ -123,18 +123,18 @@ This table is the authoritative progress summary for v0.1. "Implemented" means t
 | R2 API gateway | Implemented core | Matcher, balancer (round-robin/weighted/consistent hashing/least-connections/latency), health checks, plugins, Admin API, CLI and desktop typed-form CRUD |
 | R3 LLM gateway | Implemented core | Six wire protocols (OpenAI Chat/Responses, Anthropic, Gemini, Vertex, Bedrock Converse with API-key or SigV4 auth), IR, routing with all magpie strategies, accounts, OAuth with loopback callbacks, virtual-key/consumer policies, usage/cost, PII; the AI-native control plane is the only model source with CRUD/validate/preview/apply/rollback, built-in policy execution for every policy type including PromptGuard, PromptCompress, and SemanticCache, semantic target routing with optional embeddings, provider query parameters and protocol presets, streaming cache population/replay, full CRUD CLI with stdin/file bodies, and typed desktop forms |
 | R4 MCP gateway | Implemented core | Global + scoped `/mcp`, stdio/HTTP, sessions, namespace, keys, Kong-shaped server type/sources, server-default + per-tool ACL scopes, CEL allow/deny, OIDC JWKS/discovery/introspection, JSON/YAML OpenAPI conversion with parameter/body styles and external refs, live notification forwarding, audit; no OpenAPI 3.1 edge cases or unanchored sessions |
-| R5 Agent integration | Implemented | Three adapters, atomic apply/restore, backups; sandbox end-to-end test covers Claude Code only, not Codex/OpenCode |
-| R6 Plugins | Implemented | Native/WASM, capabilities, storage, events, jobs; delivery/retry/no-subscriber/job tests cover the bus; no delivery-lag operational view |
-| R7 Persistence | Implemented | 33 migrations, WAL, retention, `0600`; write-contention benchmark not done |
-| R8 Console/CLI | Partial | Eight live pages: AI Control, API Gateway, MCP, and consumer policies have typed forms, Settings can start/stop/restart a bundled daemon and shows daemon/desktop version compatibility, and the packaging workflow supports signed/notarized macOS bundles and a universal sidecar; CLI covers status, API services/routes/upstreams/targets CRUD, MCP servers/tools/keys/auth-strategies/ACLs CRUD, consumer-policy CRUD, secrets rotate/retire, keys/usage, full AI entity CRUD, and AI activation actions |
+| R5 Agent integration | Implemented | Three adapters, atomic apply/restore, backups; the sandbox matrix round-trips Claude Code, Codex, and OpenCode byte-identically |
+| R6 Plugins | Implemented | Native/WASM, capabilities, storage, events, jobs; delivery/retry/no-subscriber/job tests cover the bus; `/admin/events/stats` exposes delivery lag and failure counts |
+| R7 Persistence | Implemented | 37 migrations, WAL, retention, `0600`; write-contention benchmark not done |
+| R8 Console/CLI | Implemented | Eight live pages: AI Control, API Gateway, MCP, and consumer policies have typed forms, Settings can start/stop/restart a bundled daemon and shows daemon/desktop version compatibility, and the packaging workflow supports signed/notarized macOS bundles and a universal sidecar; CLI covers status, API services/routes/upstreams/targets CRUD, MCP servers/tools/keys/auth-strategies/ACLs CRUD, consumer-policy CRUD, secrets rotate/retire, keys/usage, full AI entity CRUD, and AI activation actions |
 | R9 Security | Implemented with accepted exceptions | Secret references, hashed keys, control token boundary, `0600`, masked control responses, OS-keychain-backed AES-256-GCM encryption with AAD-bound rotation and retirement; browser mode stores a token in settings; no dry-run for retirement |
-| R10 Observability/retention | Implemented core | Logs, usage, metrics, events, retention; `/admin/events/stats` exposes pending/failed/retrying deliveries and oldest age; optional OTLP/HTTP JSON metric export; API metrics remain in-memory; no OTLP/gRPC or plugin-stage metrics |
+| R10 Observability/retention | Implemented core | Logs, usage, metrics, events, retention; `/admin/events/stats` exposes pending/failed/retrying deliveries and oldest age; optional OTLP/HTTP JSON metric export; API metrics remain in-memory; no OTLP/gRPC, and plugin-stage metrics are not exported through OTLP |
 
 ### Verification snapshot
 
 - `cargo fmt --all --check` passes.
 - `cargo clippy --workspace --exclude octra-desktop --all-targets -- -D warnings` passes.
-- `cargo test --workspace` passes: 1181 passed, 0 failed, 17 ignored (`cargo test --workspace --exclude octra-desktop`).
+- `cargo test --workspace --exclude octra-desktop` passes: 1198 passed, 0 failed, 22 ignored.
 - WASM integration tests are ignored by default and require `cargo-component`; `scripts/test-wasm.sh` runs them in CI.
 - `pnpm typecheck`, `pnpm test`, and `pnpm build` pass (5 frontend tests across the shared packages).
 
@@ -149,20 +149,17 @@ ADR 0018 replaced the legacy route/group LLM control plane with AI-native entiti
 - Applying and restoring an agent config in sandbox mode round-trips byte-identically for Claude Code, Codex, and OpenCode.
 - The reference `consumer-quota` WASM plugin installs, serves a request, and retains plugin-owned data across an upgrade.
 - A published event with a matching subscriber is delivered and retried, and a scheduled job runs; terminal events are pruned.
-- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `pnpm typecheck`, `pnpm test`, and `pnpm build` pass.
+- `cargo fmt --all --check`, `cargo clippy --workspace --exclude octra-desktop --all-targets -- -D warnings`, `cargo test --workspace --exclude octra-desktop`, `pnpm typecheck`, `pnpm test`, and `pnpm build` pass.
 - Control endpoints reject a missing or invalid Bearer token; the storage tests assert `0600` on the database and sidecars; the control API masks secrets.
 - Every desktop page renders live control-plane data; the Tauri bridge rejects paths and methods outside its allow-list.
 - The Kong/magpie/Kong reference boundaries in [`reference-models.md`](../architecture/reference-models.md) have a conformance test or an explicit "not implemented" assertion.
 - `living-docs check .livingdocs` passes in CI and in `scripts/check.sh`; the CLI is pinned and the script does not silently skip when it is missing.
 
-Open acceptance gaps, in priority order:
+Open follow-ups after the v0.1 closure pass (not acceptance blockers):
 
-1. **Agent sandbox matrix.** Claude Code has an end-to-end sandbox apply/restore test; Codex and OpenCode need the same byte-identical round-trip test.
-2. **Event bus integration tests.** The adapter and storage have coverage, but delivery, retry/backoff, scheduled job execution, and the no-subscriber skip path are not tested end to end.
-3. **UI/CLI management.** The console is read-only for the three gateways; the CLI does not provide full CRUD. Either narrow the PRD claim or add the management flows.
-4. **Reference conformance.** The reference matrix is prose; no test asserts that unimplemented Kong/magpie features are rejected or documented.
-5. **Performance budget.** The p95 proxy overhead budget and benchmark remain open.
-6. **Living-docs gate.** `scripts/check.sh` skips when the CLI is missing and CI has no docs job; add a pinned CLI and a failing default to make Q5 real.
+1. **Performance budget.** The p95 proxy-overhead budget and benchmark remain open; resolve them in a dedicated ADR before publishing a performance claim.
+2. **Reference conformance breadth.** `crates/octra-daemon/tests/reference_conformance.rs` covers the directly observable boundaries; product exclusions that cannot be observed in code remain documentation-only assertions in the reference view.
+3. **Living-docs upgrade.** The gate pins the CLI version; evaluating newer living-docs releases is a maintenance task. Version 0.38.0 currently reports pre-existing index and superseded-callout violations in this bundle, so the gate stays on 0.25.2 until a dedicated migration.
 
 ## Success metrics
 

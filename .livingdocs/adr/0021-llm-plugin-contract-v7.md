@@ -3,7 +3,7 @@ type: ADR
 title: LLM plugin contract v7
 description: Fix usage ownership, response short-circuit provenance, response headers, streaming completion, WASM parity, and per-plugin key-value storage in one breaking contract revision.
 owner: luozhouyang
-status: Proposed
+status: Accepted
 timestamp: 2026-11-09T14:50:00Z
 ---
 

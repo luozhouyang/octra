@@ -34,7 +34,7 @@ flowchart LR
 - **Request logs:** method, path, status, latency, route, service, target, consumer, error; queried at `/admin/logs`.
 - **Audit logs:** actor, action, target, detail; every control mutation; queried at `/admin/audit-logs`.
 - **LLM usage:** request id, virtual model, provider, model, account, API key, protocol, status, latency, input/output/cache/reasoning tokens, finish reason, cost, error. Hourly rollups feed the overview and usage pages.
-- **LLM request audit:** content-free request metadata plus `cache_status` (`hit` for cached responses, otherwise null/absent). Semantic cache lookups log `hit`/`miss` with the match kind at debug level; semantic routing logs target scores at debug level; clients also see `X-Octra-Cache: hit|miss`.
+- **LLM request audit:** content-free request metadata plus `cache_status` (`hit` for cached responses, otherwise null/absent), `response_source` (`cache`, `synthetic`, or `termination`), and host-computed `cost_micros`. Billing usage is captured before the plugin chain, so plugin mutations cannot change the bill. A client disconnect records a `499 client_disconnected` usage row and runs `on_log` exactly once. Semantic cache lookups log `hit`/`miss` with the match kind at debug level; semantic routing logs target scores at debug level; clients also see `X-Octra-Cache: hit|miss`.
 - **MCP invocations:** server, tool, consumer, request id, status, duration, error.
 - **Metrics:** API request counts/latency/status and upstream errors; JSON at `/admin/metrics`, Prometheus at `/admin/metrics/prometheus`; LLM plugin stage metrics at `/admin/llm/plugins/metrics`; plugin metrics at `/admin/plugin-metrics`.
 - **Events and jobs:** outbox rows and delivery attempts at `/admin/events`; aggregate pending/delivered/failed events, pending/failed/retrying deliveries, oldest pending age, and total attempts at `/admin/events/stats`; job schedule and last result at `/admin/jobs`.
@@ -60,7 +60,7 @@ A window of `0` keeps rows forever. `llm_usage_days` must be `0` or at least 32 
 ## Known gaps
 
 - The API metrics store is in-memory; a daemon restart resets counters.
-- OTLP export is HTTP/JSON only; there is no OTLP/gRPC or protobuf path, and plugin-stage metrics are not exported.
+- OTLP export is HTTP/JSON only; there is no OTLP/gRPC or protobuf path. Plugin-stage metrics are available at `/admin/llm/plugins/metrics` but are not exported through OTLP.
 - Reload failures and MCP connection restarts are logged but not counted in a dedicated metric.
 
 ## Drift instrument

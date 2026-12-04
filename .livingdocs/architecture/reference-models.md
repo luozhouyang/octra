@@ -171,4 +171,4 @@ The external documentation below was reviewed on 2026-11-07. Kong references ref
 
 ## Drift instrument
 
-Drift caught by: comparing this table with the code paths named in each row, the ADR verification criteria, and the PRD implementation-status table. There is no generated reference-conformance test yet; a future fixture should assert the adopted/not-adopted boundaries (for example, that external `$ref`s and CEL-incompatible expressions are rejected while the documented scopes are accepted).
+Drift caught by: comparing this table with the code paths named in each row, the ADR verification criteria, the PRD implementation-status table, and `crates/octra-daemon/tests/reference_conformance.rs`. The conformance suite asserts the MCP protocol-version window and rejection of `2025-11-25`, namespace rules, OpenAPI external-reference and media-type rejection, plugin contract versions, and the exact LLM route set. Product exclusions that are not directly observable in code (Kong Lua/PDK/workspaces, magpie subscription discovery, MCP resource/prompt subscriptions) remain documentation-only assertions in this view.
