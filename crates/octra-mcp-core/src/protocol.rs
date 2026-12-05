@@ -21,8 +21,9 @@ pub mod methods {
 }
 
 /// Protocol revisions Octra can speak to upstream servers.
-pub const SUPPORTED_PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
-pub const LATEST_PROTOCOL_VERSION: &str = "2025-06-18";
+pub const SUPPORTED_PROTOCOL_VERSIONS: [&str; 4] =
+    ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+pub const LATEST_PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// Negotiates the protocol revision for an upstream `initialize` handshake.
 pub fn negotiate_protocol_version(requested: Option<&str>, supported: Option<&[String]>) -> String {
@@ -314,9 +315,13 @@ mod tests {
             "2025-03-26"
         );
         assert_eq!(
+            negotiate_protocol_version(Some("2025-11-25"), None),
+            "2025-11-25"
+        );
+        assert_eq!(
             negotiate_protocol_version(
                 Some("1999-01-01"),
-                Some(&[SUPPORTED_PROTOCOL_VERSIONS[2].to_string()])
+                Some(&[SUPPORTED_PROTOCOL_VERSIONS[3].to_string()])
             ),
             "2024-11-05"
         );
@@ -324,6 +329,9 @@ mod tests {
             negotiate_protocol_version(None, None),
             LATEST_PROTOCOL_VERSION
         );
+        assert_eq!(SUPPORTED_PROTOCOL_VERSIONS[0], LATEST_PROTOCOL_VERSION);
+        assert!(is_supported("2025-11-25"));
+        assert!(!is_supported("2026-07-28"));
     }
 
     #[test]

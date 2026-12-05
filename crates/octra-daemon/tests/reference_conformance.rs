@@ -20,10 +20,11 @@ use serde_json::json;
 fn mcp_protocol_window_matches_the_reference_view() {
     assert_eq!(
         SUPPORTED_PROTOCOL_VERSIONS,
-        ["2025-06-18", "2025-03-26", "2024-11-05"]
+        ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     );
-    assert_eq!(LATEST_PROTOCOL_VERSION, "2025-06-18");
-    assert!(!is_supported("2025-11-25"));
+    assert_eq!(LATEST_PROTOCOL_VERSION, "2025-11-25");
+    assert!(is_supported("2025-11-25"));
+    assert!(!is_supported("2026-07-28"));
 }
 
 #[test]

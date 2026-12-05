@@ -204,11 +204,12 @@ async fn handle_post_inner(
 
     let mut replies = Vec::with_capacity(items.len());
     let mut session: Option<String> = None;
+    let mut version_rejected = false;
 
     for item in items {
         match JsonRpcMessage::classify(item) {
             Ok(JsonRpcMessage::Request(request)) => {
-                if let Some(reply) = handle_request(
+                if let Some((status, reply)) = handle_request(
                     &state,
                     &caller,
                     &headers,
@@ -219,6 +220,9 @@ async fn handle_post_inner(
                 )
                 .await
                 {
+                    if status == StatusCode::BAD_REQUEST {
+                        version_rejected = true;
+                    }
                     replies.push(reply);
                 }
             }
@@ -258,7 +262,9 @@ async fn handle_post_inner(
     } else {
         serde_json::to_value(replies.remove(0)).unwrap_or(Value::Null)
     };
-    let status = if session_missing {
+    let status = if version_rejected {
+        StatusCode::BAD_REQUEST
+    } else if session_missing {
         StatusCode::NOT_FOUND
     } else {
         StatusCode::OK
@@ -267,6 +273,8 @@ async fn handle_post_inner(
 }
 
 /// Handles one JSON-RPC request. Notifications return `None` (no reply).
+/// Protocol-version failures carry `400 Bad Request`, as the MCP transport
+/// requires for an invalid or unsupported `MCP-Protocol-Version` header.
 async fn handle_request(
     state: &McpDataState,
     caller: &Caller,
@@ -275,7 +283,7 @@ async fn handle_request(
     session: &mut Option<String>,
     scope: Option<&RouteScope>,
     path: &str,
-) -> Option<JsonRpcResponse> {
+) -> Option<(StatusCode, JsonRpcResponse)> {
     let Some(id) = request.id.clone() else {
         handle_notification(state, headers, scope, &request.method).await;
         return None;
@@ -284,15 +292,37 @@ async fn handle_request(
     let method = request.method.as_str();
     if method != methods::INITIALIZE
         && let Some(version) = header_str(headers, &PROTOCOL_VERSION_HEADER)
-        && !octra_mcp_core::protocol::is_supported(&version)
     {
-        return Some(JsonRpcResponse::failure(
-            id,
-            JsonRpcError::new(
-                codes::INVALID_REQUEST,
-                format!("unsupported MCP-Protocol-Version: {version}"),
-            ),
-        ));
+        if !octra_mcp_core::protocol::is_supported(&version) {
+            return Some((
+                StatusCode::BAD_REQUEST,
+                JsonRpcResponse::failure(
+                    id,
+                    JsonRpcError::new(
+                        codes::INVALID_REQUEST,
+                        format!("unsupported MCP-Protocol-Version: {version}"),
+                    ),
+                ),
+            ));
+        }
+        if let Some(session_id) = header_str(headers, &SESSION_HEADER)
+            && let Ok(Some(session)) = state.storage.mcp.get_session(&session_id).await
+            && let Some(negotiated) = session.protocol_version.as_deref()
+            && version != negotiated
+        {
+            return Some((
+                StatusCode::BAD_REQUEST,
+                JsonRpcResponse::failure(
+                    id,
+                    JsonRpcError::new(
+                        codes::INVALID_REQUEST,
+                        format!(
+                            "MCP-Protocol-Version '{version}' does not match the negotiated version '{negotiated}'"
+                        ),
+                    ),
+                ),
+            ));
+        }
     }
     let outcome = match request.method.as_str() {
         methods::INITIALIZE => initialize(state, request.params, session, scope).await,
@@ -311,10 +341,13 @@ async fn handle_request(
         other => Err(JsonRpcError::method_not_found(other)),
     };
 
-    Some(match outcome {
-        Ok(result) => JsonRpcResponse::success(id, result),
-        Err(error) => JsonRpcResponse::failure(id, error),
-    })
+    Some((
+        StatusCode::OK,
+        match outcome {
+            Ok(result) => JsonRpcResponse::success(id, result),
+            Err(error) => JsonRpcResponse::failure(id, error),
+        },
+    ))
 }
 
 /// Notifications never produce a response. `initialized` is the only one the

@@ -534,7 +534,7 @@ async fn rejects_unsupported_protocol_version_headers() {
     let response = tower::ServiceExt::oneshot(gateway.data_router(), request)
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let bytes = http_body_util::BodyExt::collect(response.into_body())
         .await
         .unwrap()
@@ -568,6 +568,7 @@ async fn rejects_mismatched_negotiated_protocol_versions() {
     let response = tower::ServiceExt::oneshot(gateway.data_router(), request)
         .await
         .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let bytes = http_body_util::BodyExt::collect(response.into_body())
         .await
         .unwrap()
@@ -580,6 +581,71 @@ async fn rejects_mismatched_negotiated_protocol_versions() {
             .unwrap()
             .contains("does not match the negotiated version")
     );
+}
+
+#[tokio::test]
+async fn negotiates_the_2025_11_25_protocol_revision() {
+    let upstream = start_upstream(UpstreamMode::Json).await;
+    let gateway = Gateway::new().await;
+    gateway.add_http_server("first", &upstream).await;
+
+    let initialize = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {"protocolVersion": "2025-11-25"}
+    });
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri("/mcp")
+        .header("content-type", "application/json")
+        .body(Body::from(initialize.to_string()))
+        .unwrap();
+    let response = tower::ServiceExt::oneshot(gateway.data_router(), request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let session = response
+        .headers()
+        .get("mcp-session-id")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let bytes = http_body_util::BodyExt::collect(response.into_body())
+        .await
+        .unwrap()
+        .to_bytes();
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["result"]["protocolVersion"], "2025-11-25");
+
+    let ping = json!({"jsonrpc": "2.0", "id": 2, "method": "ping"});
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri("/mcp")
+        .header("content-type", "application/json")
+        .header("mcp-session-id", &session)
+        .header("mcp-protocol-version", "2025-11-25")
+        .body(Body::from(ping.to_string()))
+        .unwrap();
+    let response = tower::ServiceExt::oneshot(gateway.data_router(), request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let future = json!({"jsonrpc": "2.0", "id": 3, "method": "ping"});
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri("/mcp")
+        .header("content-type", "application/json")
+        .header("mcp-session-id", &session)
+        .header("mcp-protocol-version", "2026-07-28")
+        .body(Body::from(future.to_string()))
+        .unwrap();
+    let response = tower::ServiceExt::oneshot(gateway.data_router(), request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
