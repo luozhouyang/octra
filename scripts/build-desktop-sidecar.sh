@@ -62,6 +62,14 @@ fi
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 SIDECAR_DIR="apps/desktop/src-tauri/binaries"
 
+# esaxx-rs (pulled in by tokenizers) hardcodes the static MSVC runtime, while
+# the prebuilt ONNX Runtime static library uses the dynamic runtime. cc-rs
+# appends target-specific CXXFLAGS last, so this override aligns both sides
+# without patching the dependency.
+if [[ "$TARGET" == *windows-msvc ]]; then
+    export "CXXFLAGS_${TARGET//-/_}=/MD"
+fi
+
 if [[ "$TARGET" == "universal-apple-darwin" ]]; then
     if ! command -v lipo >/dev/null 2>&1; then
         echo "lipo is required for a universal macOS build; run this on macOS with the Xcode command-line tools installed" >&2
