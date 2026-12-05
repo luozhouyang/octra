@@ -135,6 +135,15 @@ jobs:
             } >> "$GITHUB_ENV"
           fi
 
+          notarization_present=false
+          if [[ -n "${APPLE_ID_SECRET:-}" || -n "${APPLE_API_KEY_P8_SECRET:-}" ]]; then
+            notarization_present=true
+          fi
+          if [[ "$certificate_present" == true && "$notarization_present" != true ]]; then
+            echo "APPLE_CERTIFICATE requires APPLE_ID or App Store Connect API key credentials for notarization" >&2
+            exit 1
+          fi
+
           if [[ "$certificate_present" == true ]]; then
             echo "macOS signing enabled"
           else
@@ -168,6 +177,18 @@ jobs:
       - name: Build the desktop bundle
         shell: bash
         run: pnpm --filter @octra/desktop tauri:build
+
+      - name: Verify the signed and notarized macOS bundle
+        if: runner.os == 'macOS' && steps.apple_signing.outputs.certificate_present == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(find target apps/desktop/src-tauri/target -type d -name '*.app' -path '*/bundle/macos/*' 2>/dev/null | head -n 1 || true)"
+          if [[ -z "$app" ]]; then
+            echo "no macOS .app bundle found" >&2
+            exit 1
+          fi
+          bash scripts/verify-macos-bundle.sh "$app"
 
       - name: Upload bundle artifacts
         uses: actions/upload-artifact@v4
@@ -289,6 +310,15 @@ jobs:
             } >> "$GITHUB_ENV"
           fi
 
+          notarization_present=false
+          if [[ -n "${APPLE_ID_SECRET:-}" || -n "${APPLE_API_KEY_P8_SECRET:-}" ]]; then
+            notarization_present=true
+          fi
+          if [[ "$certificate_present" == true && "$notarization_present" != true ]]; then
+            echo "APPLE_CERTIFICATE requires APPLE_ID or App Store Connect API key credentials for notarization" >&2
+            exit 1
+          fi
+
           if [[ "$certificate_present" == true ]]; then
             echo "macOS signing enabled"
           else
@@ -321,6 +351,18 @@ jobs:
 
       - name: Build the universal desktop bundle
         run: pnpm --filter @octra/desktop tauri:build --target universal-apple-darwin
+
+      - name: Verify the signed and notarized universal macOS bundle
+        if: runner.os == 'macOS' && steps.apple_signing.outputs.certificate_present == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(find target apps/desktop/src-tauri/target -type d -name '*.app' -path '*/universal-apple-darwin/release/bundle/macos/*' 2>/dev/null | head -n 1 || true)"
+          if [[ -z "$app" ]]; then
+            echo "no universal macOS .app bundle found" >&2
+            exit 1
+          fi
+          bash scripts/verify-macos-bundle.sh "$app" --universal
 
       - name: Upload universal bundle artifacts
         uses: actions/upload-artifact@v4

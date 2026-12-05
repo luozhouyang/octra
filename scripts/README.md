@@ -156,7 +156,9 @@ Install the Microsoft C++ build tools, WebView2, and the
 Tauri signs and notarizes macOS bundles when the standard Apple environment
 variables are present. Configure them as GitHub Actions secrets; nothing is
 stored in the repository. When the secrets are absent the workflow still
-builds unsigned artifacts, which is the normal pull-request path.
+builds unsigned artifacts, which is the normal pull-request path. When a
+certificate is present but neither notarization method is configured, the
+workflow fails rather than uploading a signed-only bundle.
 
 Configure these repository secrets:
 
@@ -299,19 +301,19 @@ pnpm --filter @octra/desktop tauri:build --target universal-apple-darwin
 ```
 
 With the Apple environment variables exported, Tauri signs the app and sidecar
-and submits the bundle for notarization. Verify the result:
+and submits the bundle for notarization. Verify the result with the same
+fail-closed check the workflow runs:
 
 ```bash
 APP="target/universal-apple-darwin/release/bundle/macos/Octra.app"
-codesign --verify --deep --strict --verbose=2 "$APP"
-codesign -dv --verbose=4 "$APP"
-spctl --assess --type execute --verbose=4 "$APP"
-xcrun stapler validate "$APP"
+bash scripts/verify-macos-bundle.sh "$APP" --universal
 ```
 
-`spctl` should report `accepted` and `stapler validate` should report that the
-ticket is valid. If notarization is asynchronous, `xcrun stapler staple "$APP"`
-after the notary submission completes.
+The script runs `codesign --verify --deep --strict`, asserts a `Developer ID
+Application` identity and the hardened runtime, runs `spctl --assess`, and
+validates the stapled ticket with `xcrun stapler validate`. The universal flag
+also requires every executable under `Contents/MacOS` to contain both `x86_64`
+and `arm64` slices. It exits non-zero for an unsigned or signed-only bundle.
 
 #### 7. Security notes
 
