@@ -156,7 +156,9 @@ Install the Microsoft C++ build tools, WebView2, and the
 Tauri signs and notarizes macOS bundles when the standard Apple environment
 variables are present. Configure them as GitHub Actions secrets; nothing is
 stored in the repository. When the secrets are absent the workflow still
-builds unsigned artifacts, which is the normal pull-request path. When a
+builds unsigned artifacts, which is the normal pull-request path. Pull-request
+builds never import the signing certificate, even when the repository secrets
+are available to a same-repository branch. When a
 certificate is present but neither notarization method is configured, the
 workflow fails rather than uploading a signed-only bundle.
 

@@ -28,7 +28,7 @@ octra/
 │   ├── octra-runtime/      # API Runtime Snapshot、匹配器、负载均衡
 │   ├── octra-types/        # 共享控制面（健康检查、认证、CORS）
 │   ├── octra-llm-core/     # Canonical LLM IR
-│   ├── octra-llm-protocol/ # OpenAI/Anthropic/Gemini/Vertex/Bedrock 协议适配
+│   ├── octra-llm-protocol/ # OpenAI/Anthropic/Gemini/Vertex/Bedrock/Ollama 协议适配
 │   ├── octra-llm-gateway/  # LLM 路由、Provider、数据面与控制面
 │   ├── octra-mcp-core/     # MCP JSON-RPC 类型
 │   ├── octra-mcp-gateway/  # MCP stdio/HTTP 客户端、/mcp 端点、控制面
@@ -82,7 +82,7 @@ Daemon 首次启动会在 `$OCTRA_HOME`（默认 `~/.octra`）下创建：
 
 ## 连接 Coding Agent
 
-Claude Code、Codex CLI、OpenCode 可以把 Octra 作为 LLM 端点。先创建一个
+Claude Code、Codex CLI、OpenCode、Continue、Cline 可以把 Octra 作为 LLM 端点。先创建一个
 `virtual_model_id` 与 Agent 请求模型名一致的 LLM route，再为 Agent 创建
 virtual key：
 
@@ -92,8 +92,8 @@ pnpm cli keys create --name claude-code --consumer <consumer-id> \
 ```
 
 把返回的 `octra-...` key 写入 Agent 配置。`control.token`（8081 端口）是
-管理面凭据，绝不能交给 Agent。控制面准备、Claude Code / Codex / OpenCode
-模板、限流响应头和轮转流程见
+管理面凭据，绝不能交给 Agent。控制面准备、Claude Code / Codex / OpenCode /
+Continue / Cline 模板、限流响应头和轮转流程见
 [examples/agents/README.md](./examples/agents/README.md)。
 
 ### 在不改动真实配置的情况下测试
@@ -107,7 +107,7 @@ sandbox_path = "/tmp/octra-agent-bin"
 ```
 
 `sandbox_home` 会替代真实用户 Home 用于探测、读取和写入；`sandbox_path`
-用于查找 `claude`、`codex`、`opencode`，放几个假的可执行文件即可，省略时使用
+用于查找 `claude`、`codex`、`opencode`、`cn`、`cline`，放几个假的可执行文件即可，省略时使用
 真实 `PATH`。控制面通过 `GET /api/v1/agents/mode` 返回当前模式，Agents 页面会
 显示沙箱横幅；预览操作始终只读。
 
@@ -122,7 +122,7 @@ sandbox_path = "/tmp/octra-agent-bin"
 - MCP Gateway：Streamable HTTP 与 stdio 上游、Kong 风格 server `type`/`sources`/`route_path`、全局与 per-server `/mcp` JSON-RPC 会话、server 默认与 per-tool ACL（consumer/group/default 作用域）及 CEL `allow_when`/`deny_when`、OIDC JWKS/discovery/introspection auth strategy 与 MCP API Key、JSON/YAML OpenAPI conversion（cookie/multipart/form/参数 style、external `$ref`）、server-initiated notification 转发与 `tools/list_changed` 刷新、`<server>__<tool>` 工具聚合、调用审计。
 - 插件：Native 与 WASM（API / LLM）运行时、插件自有 SQLite 存储、配置 Schema、按实例的指标与延迟分位数、持久化事件与 `/admin/events/stats` 投递指标、可选 OTLP/HTTP JSON 指标导出、定时任务，以及共享的限流/预算计数器。
 - AI 原生 LLM 控制面（Phase 47，仅 AI-native）：`ai_*` schema、`octra-ai-config` 编译器、`AiStore`、`/api/v1/ai/*` CRUD、validate/preview/apply/revisions/rollback、revision snapshot、事务化 replace、target 级模型元数据（context、capabilities、pricing）、所有 policy 类型的内置执行（rate limit、budget guard、PII、model map、param override、system prompt、request audit、think tags、PromptGuard、PromptCompress、SemanticCache）、基于 AI 原生 description 的 `semantic` target routing（可选 OpenAI-compatible embedding，失败回退本地词法）、Provider `config_json.query` 参数与 protocol presets（Ollama、vLLM、LM Studio、Groq、OpenRouter、DeepSeek、Together、Fireworks、Claude、Google、Vertex、Bedrock、OpenAI-compatible）、Vertex/Bedrock Converse adapter 与可选 SigV4、streaming cache 写入与 SSE 回放、AI-native account OAuth 状态、桌面控制与 loopback callback 监听、request audit `cache_status` 与 cache/routing 日志、支持 inline/stdin/file JSON body 的完整 CRUD CLI，以及 providers/accounts/models/targets/policies/attachments 全部使用 typed forms 的桌面端 AI Control 页面。OAuth token、KeyAuth key、BasicAuth password 与 JWT secret 使用 OS keychain 保护的 master key 进行 AES-256-GCM 加密，并支持轮换与退役。legacy 模型表、`/admin/llm/*` 模型端点、`legacy`/`shadow`/`on` 模式和 import-legacy 路径已移除，不考虑向后兼容。
-- Agent 集成：探测 Claude Code、Codex、OpenCode，预览并把 Octra Provider 写入其原生配置，支持原子写入与备份恢复。
+- Agent 集成：探测 Claude Code、Codex、OpenCode、Continue、Cline，预览并把 Octra Provider 写入其原生配置，支持原子写入与备份恢复。
 - CLI：`status`、API Gateway `services`/`routes`/`upstreams`/`targets` CRUD、MCP `servers`/`tools`/`keys`/`acls` CRUD、consumer policy CRUD、`reload`、`doctor`、`keys`、`usage`，以及 `ai` status/actions 与 providers/accounts/models/targets/policies/attachments 的完整 CRUD。
 - Tauri 2 + React 桌面端，使用统一设计 Token，所有页面直接读取本地控制面；AI Control、API Gateway、MCP 与 consumer policy 页面使用 typed forms，Tauri host 可启动/停止/重启随包 daemon sidecar。
 - 双 Workspace、CI（Rust fmt/clippy/test；前端 typecheck/test/build）。

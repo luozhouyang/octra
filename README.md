@@ -24,7 +24,7 @@ octra/
 │   ├── octra-runtime/      # API runtime snapshot, matcher, balancer
 │   ├── octra-types/        # Shared control plane (health, auth, CORS)
 │   ├── octra-llm-core/     # Canonical LLM IR
-│   ├── octra-llm-protocol/ # OpenAI/Anthropic/Gemini/Vertex/Bedrock protocol adapters
+│   ├── octra-llm-protocol/ # OpenAI/Anthropic/Gemini/Vertex/Bedrock/Ollama protocol adapters
 │   ├── octra-llm-gateway/  # LLM routing, providers, data plane, control plane
 │   ├── octra-mcp-core/     # MCP JSON-RPC types
 │   ├── octra-mcp-gateway/  # MCP stdio/HTTP clients, /mcp endpoint, control plane
@@ -126,7 +126,7 @@ shows a sandbox banner, and preview never writes anything.
 - LLM Gateway: canonical IR, OpenAI Chat/Responses, Anthropic, Gemini, Vertex, and Bedrock Converse request/response/SSE conversion (Bedrock uses its binary event stream upstream), virtual models, routing groups with priority/weight fallback and `order`/`manual`/`weight`/`rotate`/`fast`/`cheap`/`free`/`drain`/`expiring`/`smart`/`usage`/`quota`/`pace`/`intent`/`semantic` strategies, provider accounts with static or OAuth credentials, provider query/header configuration, quota/cooldown/pacing, virtual keys hashed in SQLite, consumer policies that restrict allowed models and providers, usage/cost rollups, `count_tokens`, and opt-in PII redaction.
 - MCP Gateway: Streamable HTTP and stdio upstreams, Kong-shaped server `type`/`sources`/`route_path`, global and per-server `/mcp` JSON-RPC endpoints with sessions, server-default and per-tool ACLs with consumer/group/default scopes and CEL `allow_when`/`deny_when`, OIDC JWKS/discovery/introspection auth strategies plus MCP API keys, JSON/YAML OpenAPI conversion with cookie/multipart/form/parameter styles and external refs, live server-initiated notification forwarding with `tools/list_changed` refresh, tool discovery and aggregation with a `<server>__<tool>` namespace, and invocation audit rows.
 - Plugins: native and WASM (API and LLM) plugin runtimes, plugin-owned SQLite storage, config schemas, per-instance metrics and latency percentiles, durable plugin events with `/admin/events/stats` delivery metrics, optional OTLP/HTTP JSON metric export, scheduled jobs, and shared rate-limit/budget counters.
-- AI-native LLM control plane (Phase 47, AI-native only): `ai_*` schema, `octra-ai-config` compiler, `AiStore`, `/api/v1/ai/*` CRUD, validate/preview/apply/revisions/rollback, revision snapshots, transactional replace, per-target model metadata (context, capabilities, pricing), built-in policy execution for every policy type (rate limit, budget guard, PII, model map, param override, system prompt, request audit, think tags, PromptGuard, PromptCompress, SemanticCache), `semantic` target routing over AI-native descriptions with optional OpenAI-compatible embeddings and lexical fallback, provider `config_json.query` parameters and protocol presets (Ollama, vLLM, LM Studio, Groq, OpenRouter, DeepSeek, Together, Fireworks, Claude, Google, Vertex, Bedrock, OpenAI-compatible), Vertex and Bedrock Converse adapters with optional SigV4, streaming cache population and SSE replay (disabled when reversible PII redaction is active), AI-native account OAuth with exposed status, desktop controls, and a loopback callback listener, request-audit `cache_status` and cache/routing logs, full CRUD CLI with inline/stdin/file JSON bodies, and a desktop AI Control page with typed forms for providers, accounts, models, targets, policies, and attachments. Stored OAuth tokens, KeyAuth keys, BasicAuth passwords, and JWT secrets are sealed with AES-256-GCM under an OS-keychain-backed master key and can be rotated and retired. The legacy model tables, `/admin/llm/*` model endpoints, `legacy`/`shadow`/`on` modes, and import-legacy path are removed without backward compatibility.
+- AI-native LLM control plane (Phase 47, AI-native only): `ai_*` schema, `octra-ai-config` compiler, `AiStore`, `/api/v1/ai/*` CRUD, validate/preview/apply/revisions/rollback, revision snapshots, transactional replace, per-target model metadata (context, capabilities, pricing), built-in policy execution for every policy type (rate limit, budget guard, PII, model map, param override, system prompt, request audit, think tags, PromptGuard, PromptCompress, SemanticCache), `semantic` target routing over AI-native descriptions with optional OpenAI-compatible embeddings and lexical fallback, provider `config_json.query` parameters and protocol presets (Ollama, Ollama native, vLLM, LM Studio, Groq, OpenRouter, DeepSeek, Together, Fireworks, Claude, Google, Vertex, Bedrock, OpenAI-compatible), Vertex and Bedrock Converse adapters with optional SigV4, native Ollama `/api/chat` with NDJSON streaming, and Azure OpenAI through the OpenAI wire, streaming cache population and SSE replay (disabled when reversible PII redaction is active), AI-native account OAuth with exposed status, desktop controls, and a loopback callback listener, request-audit `cache_status` and cache/routing logs, full CRUD CLI with inline/stdin/file JSON bodies, and a desktop AI Control page with typed forms for providers, accounts, models, targets, policies, and attachments. Stored OAuth tokens, KeyAuth keys, BasicAuth passwords, and JWT secrets are sealed with AES-256-GCM under an OS-keychain-backed master key and can be rotated and retired. The legacy model tables, `/admin/llm/*` model endpoints, `legacy`/`shadow`/`on` modes, and import-legacy path are removed without backward compatibility.
 - Agent integration: detects Claude Code, Codex, OpenCode, Continue, and Cline, previews and applies the Octra provider into their native config files, and restores backups atomically.
 - CLI: `status`, `services`/`routes`/`upstreams`/`targets` CRUD, `mcp` servers/tools/keys/ACLs CRUD, `policies` consumer-policy CRUD, `reload`, `doctor`, `keys`, `usage`, and `ai` status/actions plus full CRUD for providers, accounts, models, targets, policies, and attachments.
 - Tauri 2 + React desktop app with a shadcn-style component set and Tailwind CSS v4 design tokens for dark and light modes; AI Control, API Gateway, MCP, and consumer policies use typed forms, the Tauri host can start/stop/restart a bundled daemon sidecar, and every console page reads the local control plane.
@@ -135,15 +135,17 @@ shows a sandbox banner, and preview never writes anything.
 ## Not yet implemented (tracked on the roadmap)
 
 - Additional vendor-specific protocol adapters beyond OpenAI, Anthropic,
-  OpenAI Responses, Gemini, Vertex, and Bedrock Converse. Bedrock supports
-  API-key bearer auth and optional SigV4.
+  OpenAI Responses, Gemini, Vertex, Bedrock Converse, and native Ollama.
+  Bedrock supports API-key bearer auth and optional SigV4; Azure OpenAI is
+  available through the OpenAI wire with a deployment-scoped URL.
 - Agent discovery / config adapter / bridge for agents beyond the five
   supported adapters.
-- Full reference-model parity where justified: OpenAPI 3.1 edge cases,
-  MCP resource/prompt subscriptions or notification replay, and session
-  sharing.
-- Remaining hardening: signed/notarized release execution (wired, needs Apple
-  credentials). The Phase 47
+- Full reference-model parity where justified: remaining OpenAPI 3.1
+  semantics, MCP resource/prompt subscriptions or notification replay, and
+  session sharing.
+- Remaining hardening: signed/notarized release execution has not run here
+  because Apple credentials are operator-provided; the workflow fails closed
+  without a notarization method and verifies the bundle when enabled. The Phase 47
   control API, rollback, full policy execution including PromptGuard,
   PromptCompress, and SemanticCache, `semantic` target routing with optional
   embeddings, provider query parameters and presets, streaming cache

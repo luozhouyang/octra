@@ -11,7 +11,7 @@ timestamp: 2026-11-06T15:44:40Z
 
 ## Context
 
-Claude Code, Codex, and OpenCode each own a configuration file in a different format and location, and users expect Octra to point those agents at the local gateway. A careless write can break a working agent setup or lose comments, unknown keys, and credentials already in the file. Some files are JSONC, some are TOML, and some may be symlinked into a dotfiles repository.
+Claude Code, Codex, OpenCode, Continue, and Cline each own a configuration file in a different format and location, and users expect Octra to point those agents at the local gateway. A careless write can break a working agent setup or lose comments, unknown keys, and credentials already in the file. Some files are JSONC or JSON, some are TOML, and some are YAML; some may be symlinked into a dotfiles repository.
 
 ## Decision
 
@@ -35,10 +35,11 @@ Rejected alternatives:
 - Backups may contain credentials, so they inherit the database's `0600` protection and a retention cap.
 - Conflict detection rejects concurrent changes rather than merging them.
 - Applying a config sets the file mode to `0600` on Unix rather than preserving a looser original mode.
+- Continue stores YAML, so comments and anchors do not survive a rewrite; the adapter warns before applying. Cline stores app-managed JSON, so the adapter updates only the `openai-compatible` provider entry and preserves every other provider and mode.
 
 **Follow-ups:**
 - Add adapters only when an agent exposes a stable configuration contract; avoid inferring one.
-- Extend the daemon sandbox integration test to Codex and OpenCode; today it exercises Claude Code end to end while the other two adapters rely on unit render/read tests.
+- Treat adapters that need multiple files or app-managed binary state as a contract extension, not a single-file adapter.
 
 ## Verification
 
@@ -47,7 +48,7 @@ Rejected alternatives:
 **Verification criteria:**
 - Preview writes nothing; apply is atomic and restore returns byte-identical original content.
 - A symlinked config is updated through the link without replacing it.
-- The sandbox integration test applies and restores an agent config under a temporary home.
+- The sandbox integration test applies and restores a config for Claude Code, Codex, OpenCode, Continue, and Cline under a temporary home.
 
 # References
 

@@ -51,7 +51,7 @@ The routes cover these paths:
 | `GET /v1beta/models` | Gemini | Model list |
 | `POST /v1beta/models/{model}:{action}` | Gemini | `generateContent`, `streamGenerateContent`, `countTokens` |
 
-Vertex and Bedrock are upstream-only adapters; clients keep using the four ingress protocols above.
+Vertex, Bedrock, and native Ollama are upstream-only adapters; clients keep using the four ingress protocols above. Azure OpenAI uses the OpenAI wire with a deployment-scoped base URL and `config_json` auth/query parameters.
 
 ## Steps
 
@@ -94,11 +94,12 @@ Provider `config_json` supports `wire`, `headers`, `auth_header`, `query`, `oaut
 
 with a deployment-scoped `base_url`.
 
-Provider protocol presets map to the six wire protocols and fill a default base URL when the record leaves it empty:
+Provider protocol presets map to the seven wire protocols and fill a default base URL when the record leaves it empty:
 
 | Preset | Wire protocol | Default base URL |
 |---|---|---|
 | `ollama` | OpenAI | `http://127.0.0.1:11434/v1` |
+| `ollama-native` / `ollama-chat-native` | Ollama native | `http://127.0.0.1:11434` |
 | `vllm` | OpenAI | `http://127.0.0.1:8000/v1` |
 | `lmstudio` / `lm-studio` | OpenAI | `http://127.0.0.1:1234/v1` |
 | `groq` | OpenAI | `https://api.groq.com/openai/v1` |
@@ -114,6 +115,8 @@ Provider protocol presets map to the six wire protocols and fill a default base 
 | `responses` | OpenAI Responses | OpenAI default |
 
 `config_json.wire` can override the recorded protocol, including the aliases above. Vertex reuses the Gemini payload with publisher paths; Bedrock uses the Converse API with either a bearer Bedrock API key or SigV4 static credentials. Other vendor-specific event streams still require dedicated work.
+
+Native Ollama (`ollama-native`) uses `POST /api/chat` for both streaming and non-streaming requests and is unauthenticated by default; a provider record can still opt into a header through `auth_ref` plus `config_json.auth_header`. Sampling fields map into `options`, images become bare-base64 `images` entries, tool arguments are objects, and tool-call ids are synthesized because the wire has none. Streams are newline-delimited JSON framed into canonical events, and the final `done: true` line supplies `prompt_eval_count`/`eval_count` usage and the finish reason. The plain `ollama` preset stays on the OpenAI-compatible `/v1` surface.
 
 Bedrock SigV4 is configured per provider with reference-only credentials:
 

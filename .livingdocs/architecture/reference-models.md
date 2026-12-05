@@ -57,12 +57,13 @@ flowchart LR
 
 - One local endpoint speaking OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and Gemini.
 - Protocol translation through the canonical IR, including streaming and tool calls.
+- Upstream wires for OpenAI Chat/Responses, Anthropic, Gemini, Vertex, Bedrock Converse, and native Ollama `/api/chat`; Azure OpenAI uses the OpenAI wire with a deployment-scoped base URL and `config_json` auth/query parameters.
 - Virtual models and routing groups with priority rounds, weighted cycles, and fallback.
 - Provider accounts with static or OAuth credentials, quota, cooldown, pacing, and EWMA health.
 - Virtual-key and consumer policies for allowed models/providers/accounts and token/cost limits.
 - Usage, cost, hourly rollups, and retention.
 - Opt-in reversible or irreversible privacy masking with local or loopback engines.
-- Agent configuration adapters that point Claude Code, Codex, and OpenCode at the gateway.
+- Agent configuration adapters that point Claude Code, Codex, OpenCode, Continue, and Cline at the gateway.
 
 **Not adopted**
 
@@ -105,7 +106,7 @@ magpie remains the primary LLM product reference. Kong AI Gateway 2.x contribute
 - Kong AI Gateway 2.x's A2A `AI Agent` entity; Octra's coding-agent configuration remains a separate `coding_agents` domain.
 - Enterprise workspaces, RBAC, and multi-tenant control-plane semantics.
 
-**Current status:** Phase 47 is AI-native only: control API, full policy execution, all magpie routing strategies, semantic routing with optional embeddings, streaming cache, Vertex and Bedrock Converse adapters with optional SigV4, AI-native account OAuth with encrypted, rotatable, retirable tokens, desktop controls and loopback callbacks, cache/routing observability, provider query parameters and protocol presets, full CRUD CLI, and typed forms for AI, API Gateway, MCP, and consumer-policy entities. The `ai_*` schema, compiler, storage store, `/api/v1/ai/*` CRUD, validate/preview/apply/revisions/rollback, revision snapshots, transactional replace, AI-native runtime mapping, per-target context/capability/pricing metadata, built-in policy execution for every policy type including PromptGuard, PromptCompress, and SemanticCache, semantic target routing over AI-native descriptions with embedding vectors and lexical fallback, provider query parameters and presets, streaming cache population and SSE replay, account OAuth endpoints, complete CLI CRUD, Kong-shaped MCP routes/CEL/OIDC discovery+introspection/OpenAPI conversion/notifications, API sticky sessions, event-delivery metrics + optional OTLP, daemon version handshakes, and the AI Control page are implemented and tested. The legacy model tables, `/admin/llm/*` model endpoints, `legacy`/`shadow`/`on` modes, and import-legacy path are removed. Signed/notarized release execution and OpenAPI 3.1 edge-case parity remain future work. See ADR 0018 and [LLM Control Plane](llm-control-plane.md).
+**Current status:** Phase 47 is AI-native only: control API, full policy execution, all magpie routing strategies, semantic routing with optional embeddings, streaming cache, Vertex and Bedrock Converse adapters with optional SigV4, AI-native account OAuth with encrypted, rotatable, retirable tokens, desktop controls and loopback callbacks, cache/routing observability, provider query parameters and protocol presets, full CRUD CLI, and typed forms for AI, API Gateway, MCP, and consumer-policy entities. The `ai_*` schema, compiler, storage store, `/api/v1/ai/*` CRUD, validate/preview/apply/revisions/rollback, revision snapshots, transactional replace, AI-native runtime mapping, per-target context/capability/pricing metadata, built-in policy execution for every policy type including PromptGuard, PromptCompress, and SemanticCache, semantic target routing over AI-native descriptions with embedding vectors and lexical fallback, provider query parameters and presets, native Ollama `/api/chat` with NDJSON streaming, streaming cache population and SSE replay, account OAuth endpoints, complete CLI CRUD, Kong-shaped MCP routes/CEL/OIDC discovery+introspection/OpenAPI conversion/notifications, API sticky sessions, event-delivery metrics + optional OTLP, daemon version handshakes, and the AI Control page are implemented and tested. The legacy model tables, `/admin/llm/*` model endpoints, `legacy`/`shadow`/`on` modes, and import-legacy path are removed. Signed/notarized release execution has not run here; the workflow is wired, fails closed without notarization credentials, and verifies the signed/stapled bundle when enabled. Full OpenAPI 3.1 semantics remain future work. See ADR 0018 and [LLM Control Plane](llm-control-plane.md).
 
 ## MCP gateway — Kong AI MCP Proxy
 
@@ -122,14 +123,16 @@ magpie remains the primary LLM product reference. Kong AI Gateway 2.x contribute
 - Kong's tag-based `listener` aggregation beyond explicit `sources`, and non-HTTP upstream modes beyond stdio/HTTP.
 - Kong auth plugins beyond OIDC JWKS/discovery/introspection and Octra MCP API keys; no private_key_jwt, mTLS, revocation, or token acquisition.
 - Kong's plugin-based MCP proxy model; Octra's MCP gateway is a first-class router, and API/LLM plugin chains do not run on MCP traffic.
-- OpenAPI 3.1-only schema constructs, recursive/cyclic external schemas, multipart `encoding` metadata, nested `deepObject` beyond one level, and `file:` external references.
-- MCP protocol revision `2025-11-25`; Octra negotiates `2025-06-18`, `2025-03-26`, and `2024-11-05`.
+- Full OpenAPI 3.1 semantics beyond the normalized schema subset: `webhooks`, `$ref` siblings, true union types, and recursive/cyclic external schemas; multipart `encoding` metadata and `file:` external references.
+- Nested `deepObject` beyond the bounded depth; the converter now recurses through objects and arrays instead of stringifying at the first nested level.
+- MCP protocol revisions newer than `2025-11-25` (notably `2026-07-28`'s per-request versioning and `server/discover`), and the experimental tasks, elicitation, and extension capabilities.
 - Resource/prompt subscription notifications, notification replay, stdio server-initiated requests, session sharing, and non-HTTP upstreams beyond stdio.
 
 **Current status**
 
 | Capability | Status | Evidence / gap |
 |---|---|---|
+| Protocol negotiation | Implemented: `2025-11-25` latest; `2025-06-18`, `2025-03-26`, `2024-11-05`; tasks not advertised | `octra-mcp-core/src/protocol.rs`, `data.rs` |
 | Single global + scoped `/mcp` endpoints | Implemented | `data.rs`, `route_path` |
 | Streamable HTTP + stdio upstreams | Implemented | `http.rs`, `stdio.rs` |
 | Sessions and DELETE | Implemented | `data.rs`, `mcp_sessions` |
@@ -141,7 +144,7 @@ magpie remains the primary LLM product reference. Kong AI Gateway 2.x contribute
 | Consumer/group/default tool ACL | Implemented | `mcp_tool_acls`, `acl_allows_scoped` |
 | CEL allow/deny ACL | Implemented | `cel-interpreter`, server `acl_*_when_json` |
 | OIDC auth strategy | Implemented, JWKS + discovery + introspection | `mcp_auth_strategies`, `auth.rs` |
-| OpenAPI-to-MCP conversion | Implemented subset | JSON/YAML 3.x, path/query/header/cookie/body styles, external refs; `conversion.rs` |
+| OpenAPI-to-MCP conversion | Implemented subset | JSON/YAML 3.x, path/query/header/cookie/body styles, external refs, 3.1 schema normalization, local path-item refs, recursive `deepObject`; `conversion.rs`, `openapi_compat.rs` |
 | Server-initiated notifications | Implemented, live-only | HTTP GET SSE + stdio forwarding, `tools/list_changed` refresh |
 | Invocation audit | Implemented | `mcp_invocations` |
 
@@ -167,8 +170,8 @@ The external documentation below was reviewed on 2026-11-07. Kong references ref
 - Kong MCP aggregation: https://developer.konghq.com/ai-gateway/v1/mcp/aggregate-mcp-tools/
 - magpie: https://github.com/yetone/magpie
 - magpie routing: https://github.com/yetone/magpie/blob/main/docs/subsystems/gateway-routing.md
-- MCP specification 2025-06-18: https://modelcontextprotocol.io/specification/2025-06-18
+- MCP specification 2025-11-25: https://modelcontextprotocol.io/specification/2025-11-25
 
 ## Drift instrument
 
-Drift caught by: comparing this table with the code paths named in each row, the ADR verification criteria, the PRD implementation-status table, and `crates/octra-daemon/tests/reference_conformance.rs`. The conformance suite asserts the MCP protocol-version window and rejection of `2025-11-25`, namespace rules, OpenAPI external-reference and media-type rejection, plugin contract versions, and the exact LLM route set. Product exclusions that are not directly observable in code (Kong Lua/PDK/workspaces, magpie subscription discovery, MCP resource/prompt subscriptions) remain documentation-only assertions in this view.
+Drift caught by: comparing this table with the code paths named in each row, the ADR verification criteria, the PRD implementation-status table, and `crates/octra-daemon/tests/reference_conformance.rs`. The conformance suite asserts the MCP protocol-version window (including `2025-11-25`), namespace rules, OpenAPI external-reference and media-type rejection, plugin contract versions, and the exact LLM route set. Product exclusions that are not directly observable in code (Kong Lua/PDK/workspaces, magpie subscription discovery, MCP resource/prompt subscriptions) remain documentation-only assertions in this view.

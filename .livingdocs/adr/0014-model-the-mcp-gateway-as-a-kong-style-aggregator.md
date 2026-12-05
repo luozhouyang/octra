@@ -100,7 +100,12 @@ We will model the MCP gateway as a Kong-style aggregator with Octra's local-firs
 [3] Kong, "AI Gateway 2.x concepts." https://developer.konghq.com/ai-gateway/ai-gateway-v2-concepts/
 [4] Model Context Protocol, "Specification 2025-06-18." https://modelcontextprotocol.io/specification/2025-06-18
 [5] Octra repository, `crates/octra-mcp-*`. https://github.com/luozhouyang/octra
+[6] Model Context Protocol, "Specification 2025-11-25." https://modelcontextprotocol.io/specification/2025-11-25
 
 ## Amendment
 
 2026-11-09: The Context paragraph that says Octra does not convert arbitrary REST APIs into MCP tools is superseded by this record's Decision and the implementation. The gateway supports `conversion-listener` and `conversion-only` servers that generate HTTP tools from inline or fetched OpenAPI 3.x JSON/YAML, including local `document_base_dir` references confined to that root. The aggregator, session, ACL, OIDC, stdio, notification, and audit decisions in this record are unchanged.
+
+2026-12-05: The conversion path normalizes OpenAPI 3.1-only schema constructs (type arrays, numeric `exclusiveMinimum`/`exclusiveMaximum`, `const`, schema-level `examples`, `contentMediaType`/`contentEncoding`, and boolean schemas) into the closest 3.0 shape before `openapiv3` deserialization, resolves local `components.pathItems` references, preserves the full RFC 6570 reserved set for `allowReserved`, and serializes `deepObject` parameters recursively with a bounded depth. `webhooks`, `$ref` sibling semantics, union behavior beyond the first non-null type, and recursive or cyclic external schemas remain out of scope.
+
+2026-12-05: The negotiated MCP protocol window now includes `2025-11-25` as the latest revision, followed by `2025-06-18`, `2025-03-26`, and `2024-11-05`. The gateway does not advertise the experimental tasks capability or implement task RPCs; clients that do not negotiate that capability continue to use ordinary tool calls. Invalid or unsupported `MCP-Protocol-Version` headers now return HTTP 400, as the transport requires.
