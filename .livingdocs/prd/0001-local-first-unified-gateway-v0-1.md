@@ -137,7 +137,7 @@ This table is the authoritative progress summary for v0.1. "Implemented" means t
 
 - `cargo fmt --all --check` passes.
 - `cargo clippy --workspace --exclude octra-desktop --all-targets -- -D warnings` passes.
-- `cargo test --workspace --exclude octra-desktop` passes: 1198 passed, 0 failed, 23 ignored.
+- `cargo test --workspace --exclude octra-desktop` passes: 1248 passed, 0 failed, 23 ignored.
 - `bash scripts/bench-proxy.sh` passes: p95 proxy overhead is 0.951 ms against the 5 ms budget on the reference machine.
 - WASM integration tests are ignored by default and require `cargo-component`; `scripts/test-wasm.sh` runs them in CI.
 - `pnpm typecheck`, `pnpm test`, and `pnpm build` pass (5 frontend tests across the shared packages).
