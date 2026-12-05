@@ -75,7 +75,10 @@ thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tokio-stream = "0.1"
 tokio-util = { version = "0.7", features = ["rt"] }
-tokenizers = "0.21.4"
+tokenizers = { version = "0.21.4", default-features = false, features = [
+    "onig",
+    "progressbar",
+] }
 toml = "0.8"
 toml_edit = "0.22"
 tower = { version = "0.5", features = ["util"] }
