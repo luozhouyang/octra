@@ -303,19 +303,26 @@ pnpm --filter @octra/desktop tauri:build --target universal-apple-darwin
 ```
 
 With the Apple environment variables exported, Tauri signs the app and sidecar
-and submits the bundle for notarization. Verify the result with the same
-fail-closed check the workflow runs:
+and submits the app for notarization. Tauri then creates and signs the DMG but
+does not notarize it, so notarize and staple the DMG separately:
 
 ```bash
 APP="target/universal-apple-darwin/release/bundle/macos/Octra.app"
-bash scripts/verify-macos-bundle.sh "$APP" --universal
+DMG="target/universal-apple-darwin/release/bundle/dmg/Octra_0.1.0_universal.dmg"
+xcrun notarytool submit "$DMG" \
+  --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
+  --issuer "$APPLE_API_ISSUER" --wait
+xcrun stapler staple "$DMG"
+bash scripts/verify-macos-bundle.sh "$APP" --universal --dmg "$DMG"
 ```
 
 The script runs `codesign --verify --deep --strict`, asserts a `Developer ID
 Application` identity and the hardened runtime, runs `spctl --assess`, and
 validates the stapled ticket with `xcrun stapler validate`. The universal flag
 also requires every executable under `Contents/MacOS` to contain both `x86_64`
-and `arm64` slices. It exits non-zero for an unsigned or signed-only bundle.
+and `arm64` slices. When `--dmg` is given, the disk image must also carry a
+Developer ID signature, pass the Gatekeeper disk-image assessment, and have a
+stapled ticket. It exits non-zero for an unsigned or signed-only bundle.
 
 #### 7. Security notes
 
@@ -340,8 +347,9 @@ entitlement.
 ## GitHub Actions workflow
 
 `.github/workflows/desktop.yml` keeps the Linux, macOS, and Windows package
-matrix. The macOS jobs import the certificate and notarize only when the Apple
-secrets above are configured. A separate `universal-macos` job builds
+matrix. The macOS jobs import the certificate, let Tauri notarize the app, then
+notarize and staple the DMG before uploading, all only when the Apple secrets
+above are configured. A separate `universal-macos` job builds
 `universal-apple-darwin` on pushes to `main` and manual dispatch; it is skipped
 for pull requests. Artifacts are uploaded as `octra-desktop-<os>` and
 `octra-desktop-macos-universal`.

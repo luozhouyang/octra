@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 #
 # Verifies that a macOS bundle is Developer ID signed, notarized, stapled, and
-# (for the universal job) contains both x86_64 and arm64 slices.
+# (for the universal job) contains both x86_64 and arm64 slices. When a disk
+# image is given, it must also be Developer ID signed, notarized, and stapled.
 #
-# Usage: scripts/verify-macos-bundle.sh <path-to.app> [--universal]
+# Usage: scripts/verify-macos-bundle.sh <path-to.app> [--universal] [--dmg <path>]
 #
 # This script requires Apple credentials to have been used by the build. It is
 # intentionally fail-closed: an unsigned or signed-only bundle does not pass.
@@ -11,18 +12,36 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 <path-to.app> [--universal]" >&2
+  echo "usage: $0 <path-to.app> [--universal] [--dmg <path>]" >&2
   exit 2
 }
 
-[[ $# -ge 1 ]] || usage
-app="$1"
+app=""
 universal=false
-if [[ "${2:-}" == "--universal" ]]; then
-  universal=true
-elif [[ $# -gt 2 ]]; then
-  usage
-fi
+dmg=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --universal)
+      universal=true
+      shift
+      ;;
+    --dmg)
+      [[ $# -ge 2 ]] || usage
+      dmg="$2"
+      shift 2
+      ;;
+    -h | --help)
+      usage
+      ;;
+    *)
+      [[ -z "$app" ]] || usage
+      app="$1"
+      shift
+      ;;
+  esac
+done
+
+[[ -n "$app" ]] || usage
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "macOS bundle verification requires Darwin" >&2
@@ -80,6 +99,27 @@ if [[ "$universal" == true ]]; then
     echo "no Mach-O executables found under $app/Contents/MacOS" >&2
     exit 1
   fi
+fi
+
+if [[ -n "$dmg" ]]; then
+  if [[ ! -f "$dmg" ]]; then
+    echo "disk image not found: $dmg" >&2
+    exit 1
+  fi
+  echo "verifying disk image signature: $dmg"
+  codesign --verify --strict --verbose=2 "$dmg"
+  dmg_signature_info="$(codesign -dv --verbose=4 "$dmg" 2>&1)"
+  if ! grep -q "Developer ID Application" <<<"$dmg_signature_info"; then
+    echo "the disk image is not signed with a Developer ID Application identity" >&2
+    echo "$dmg_signature_info" >&2
+    exit 1
+  fi
+
+  echo "verifying disk image Gatekeeper assessment"
+  spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg"
+
+  echo "verifying disk image notarization ticket"
+  xcrun stapler validate "$dmg"
 fi
 
 echo "macOS bundle verified: signed, notarized, stapled"

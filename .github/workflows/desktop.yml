@@ -178,6 +178,28 @@ jobs:
         shell: bash
         run: pnpm --filter @octra/desktop tauri:build
 
+      - name: Notarize and staple the macOS DMG
+        if: runner.os == 'macOS' && steps.apple_signing.outputs.certificate_present == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg="$(find target apps/desktop/src-tauri/target -type f -name '*.dmg' -path '*/release/bundle/dmg/*' 2>/dev/null | head -n 1 || true)"
+          if [[ -z "$dmg" ]]; then
+            echo "no macOS DMG found" >&2
+            exit 1
+          fi
+          if [[ -n "${APPLE_API_KEY_PATH:-}" && -n "${APPLE_API_KEY:-}" && -n "${APPLE_API_ISSUER:-}" ]]; then
+            credentials=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER")
+          elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_PASSWORD:-}" && -n "${APPLE_TEAM_ID:-}" ]]; then
+            credentials=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          else
+            echo "DMG notarization requires APPLE_ID credentials or an App Store Connect API key" >&2
+            exit 1
+          fi
+          xcrun notarytool submit "$dmg" "${credentials[@]}" --wait
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+
       - name: Verify the signed and notarized macOS bundle
         if: runner.os == 'macOS' && steps.apple_signing.outputs.certificate_present == 'true'
         shell: bash
@@ -188,7 +210,12 @@ jobs:
             echo "no macOS .app bundle found" >&2
             exit 1
           fi
-          bash scripts/verify-macos-bundle.sh "$app"
+          dmg="$(find target apps/desktop/src-tauri/target -type f -name '*.dmg' -path '*/release/bundle/dmg/*' 2>/dev/null | head -n 1 || true)"
+          if [[ -z "$dmg" ]]; then
+            echo "no macOS DMG found" >&2
+            exit 1
+          fi
+          bash scripts/verify-macos-bundle.sh "$app" --dmg "$dmg"
 
       - name: Upload bundle artifacts
         uses: actions/upload-artifact@v4
@@ -352,6 +379,28 @@ jobs:
       - name: Build the universal desktop bundle
         run: pnpm --filter @octra/desktop tauri:build --target universal-apple-darwin
 
+      - name: Notarize and staple the universal macOS DMG
+        if: runner.os == 'macOS' && steps.apple_signing.outputs.certificate_present == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg="$(find target apps/desktop/src-tauri/target -type f -name '*.dmg' -path '*/universal-apple-darwin/release/bundle/dmg/*' 2>/dev/null | head -n 1 || true)"
+          if [[ -z "$dmg" ]]; then
+            echo "no universal macOS DMG found" >&2
+            exit 1
+          fi
+          if [[ -n "${APPLE_API_KEY_PATH:-}" && -n "${APPLE_API_KEY:-}" && -n "${APPLE_API_ISSUER:-}" ]]; then
+            credentials=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER")
+          elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_PASSWORD:-}" && -n "${APPLE_TEAM_ID:-}" ]]; then
+            credentials=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          else
+            echo "DMG notarization requires APPLE_ID credentials or an App Store Connect API key" >&2
+            exit 1
+          fi
+          xcrun notarytool submit "$dmg" "${credentials[@]}" --wait
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+
       - name: Verify the signed and notarized universal macOS bundle
         if: runner.os == 'macOS' && steps.apple_signing.outputs.certificate_present == 'true'
         shell: bash
@@ -362,7 +411,12 @@ jobs:
             echo "no universal macOS .app bundle found" >&2
             exit 1
           fi
-          bash scripts/verify-macos-bundle.sh "$app" --universal
+          dmg="$(find target apps/desktop/src-tauri/target -type f -name '*.dmg' -path '*/universal-apple-darwin/release/bundle/dmg/*' 2>/dev/null | head -n 1 || true)"
+          if [[ -z "$dmg" ]]; then
+            echo "no universal macOS DMG found" >&2
+            exit 1
+          fi
+          bash scripts/verify-macos-bundle.sh "$app" --universal --dmg "$dmg"
 
       - name: Upload universal bundle artifacts
         uses: actions/upload-artifact@v4
