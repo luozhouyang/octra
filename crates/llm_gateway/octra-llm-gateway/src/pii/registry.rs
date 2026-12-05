@@ -27,9 +27,9 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::catalog;
-use super::client::{build_client, validate_endpoint};
+use super::client::build_client;
 #[cfg(unix)]
-use super::client::{build_uds_client, readiness_code};
+use super::client::{build_uds_client, readiness_code, validate_endpoint};
 use super::local::{DEFAULT_SESSIONS, LocalPiiClient, MAX_SESSIONS};
 use super::models::{LocalModelManager, ModelStatus};
 
