@@ -49,6 +49,7 @@ pub(crate) fn readiness_from_code(value: u8) -> EngineReadiness {
     }
 }
 
+#[cfg(unix)]
 pub(crate) fn build_uds_client(
     path: String,
     timeout: Duration,

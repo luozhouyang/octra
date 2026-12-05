@@ -8,20 +8,28 @@ use std::collections::HashMap;
 #[cfg(unix)]
 use std::os::unix::fs::FileTypeExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::AtomicU8;
+#[cfg(unix)]
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
+#[cfg(unix)]
 use std::time::Duration;
 
 use octra_pii_types::{EngineReadiness, PiiDetectorClient, PiiEngineResolver};
 use octra_storage::LlmPiiEngineRecord;
 use serde::Serialize;
 use serde_json::Value;
-use tokio::process::{Child, Command};
+#[cfg(unix)]
+use tokio::process::Child;
+#[cfg(unix)]
+use tokio::process::Command;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::catalog;
-use super::client::{build_client, build_uds_client, readiness_code, validate_endpoint};
+use super::client::{build_client, validate_endpoint};
+#[cfg(unix)]
+use super::client::{build_uds_client, readiness_code};
 use super::local::{DEFAULT_SESSIONS, LocalPiiClient, MAX_SESSIONS};
 use super::models::{LocalModelManager, ModelStatus};
 
@@ -280,18 +288,26 @@ impl PiiEngineRuntime {
     }
 
     fn build_managed(&self, record: &LlmPiiEngineRecord) -> Result<ManagedBuild, String> {
-        let spec = ManagedSpec::from_record(record)?;
-        let (client, readiness) = build_uds_client(spec.socket_string(), spec.env_timeout());
-        let cancel = CancellationToken::new();
-        let status = self.status.clone();
-        let task_readiness = readiness.clone();
-        let handle = ManagedHandle {
-            cancel: cancel.clone(),
-            task: tokio::spawn(async move {
-                supervise(spec, status, task_readiness, cancel).await;
-            }),
-        };
-        Ok((client, handle, readiness))
+        #[cfg(unix)]
+        {
+            let spec = ManagedSpec::from_record(record)?;
+            let (client, readiness) = build_uds_client(spec.socket_string(), spec.env_timeout());
+            let cancel = CancellationToken::new();
+            let status = self.status.clone();
+            let task_readiness = readiness.clone();
+            let handle = ManagedHandle {
+                cancel: cancel.clone(),
+                task: tokio::spawn(async move {
+                    supervise(spec, status, task_readiness, cancel).await;
+                }),
+            };
+            Ok((client, handle, readiness))
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = record;
+            Err("managed PII engines are only supported on Unix".to_string())
+        }
     }
 
     fn build_local(
@@ -394,6 +410,7 @@ fn readiness_label(readiness: EngineReadiness) -> &'static str {
     }
 }
 
+#[cfg(unix)]
 #[derive(Debug, Clone)]
 struct ManagedSpec {
     name: String,
@@ -406,6 +423,7 @@ struct ManagedSpec {
     backoff: Duration,
 }
 
+#[cfg(unix)]
 impl ManagedSpec {
     fn from_record(record: &LlmPiiEngineRecord) -> Result<Self, String> {
         if record.transport != "uds_jsonl" {
@@ -493,6 +511,7 @@ impl ManagedSpec {
     }
 }
 
+#[cfg(unix)]
 async fn supervise(
     spec: ManagedSpec,
     status: StatusMap,
@@ -569,6 +588,7 @@ fn set_status(status: &StatusMap, name: &str, readiness: &'static str, error: Op
     }
 }
 
+#[cfg(unix)]
 async fn spawn_and_wait(
     spec: &ManagedSpec,
     cancel: &CancellationToken,
@@ -608,6 +628,7 @@ async fn spawn_and_wait(
     }
 }
 
+#[cfg(unix)]
 fn remove_stale_socket(path: &PathBuf) {
     if let Ok(metadata) = std::fs::symlink_metadata(path)
         && metadata.file_type().is_socket()
@@ -616,6 +637,7 @@ fn remove_stale_socket(path: &PathBuf) {
     }
 }
 
+#[cfg(unix)]
 async fn terminate(child: &mut Child) {
     #[cfg(unix)]
     if let Some(pid) = child.id() {
@@ -634,6 +656,7 @@ async fn terminate(child: &mut Child) {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn record(name: &str, mode: &str, transport: &str) -> LlmPiiEngineRecord {
         LlmPiiEngineRecord {
             id: name.into(),
@@ -653,12 +676,14 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn managed_spec_requires_uds_transport() {
         let record = record("http-managed", "managed", "http_loopback");
         assert!(ManagedSpec::from_record(&record).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn managed_spec_templates_socket_arguments() {
         let record = record("templated", "managed", "uds_jsonl");
@@ -668,6 +693,7 @@ mod tests {
         assert_eq!(spec.socket_string(), "/tmp/octra-templated.sock");
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn managed_spawn_failure_is_reported() {
         let mut record = record("missing-binary", "managed", "uds_jsonl");
