@@ -3,6 +3,7 @@ name: Desktop
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -433,3 +434,57 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/octra-signing.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP"/AuthKey_*.p8
+
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    needs: [package, universal-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify the tag matches the application version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          cargo_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          tauri_version="$(python3 -c 'import json; print(json.load(open("apps/desktop/src-tauri/tauri.conf.json"))["version"])')"
+          if [[ "$tag_version" != "$cargo_version" || "$tag_version" != "$tauri_version" ]]; then
+            echo "tag $GITHUB_REF_NAME does not match Cargo.toml ($cargo_version) and tauri.conf.json ($tauri_version)" >&2
+            exit 1
+          fi
+
+      - name: Download desktop artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: octra-desktop-*
+          path: artifacts
+
+      - name: Stage release assets
+        shell: bash
+        run: bash scripts/stage-release-assets.sh artifacts release "$GITHUB_REF_NAME"
+
+      - name: Verify checksums
+        shell: bash
+        working-directory: release
+        run: sha256sum -c SHA256SUMS
+
+      - name: Publish the GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prerelease=()
+          if [[ "$GITHUB_REF_NAME" == v*-* ]]; then
+            prerelease=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag \
+            "${prerelease[@]}" \
+            release/*

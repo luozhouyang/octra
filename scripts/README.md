@@ -354,10 +354,33 @@ above are configured. A separate `universal-macos` job builds
 for pull requests. Artifacts are uploaded as `octra-desktop-<os>` and
 `octra-desktop-macos-universal`.
 
+## Tag releases
+
+Publishing a `v*` tag runs the full desktop matrix and creates a GitHub
+Release with the signed/notarized macOS DMGs, Windows MSI and NSIS installer,
+Linux packages, and `SHA256SUMS`:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The tag must match the version in `Cargo.toml` and
+`apps/desktop/src-tauri/tauri.conf.json`. Tags containing a hyphen after the
+leading `v` (for example `v0.2.0-rc.1`) are published as prereleases. Download
+the assets and verify them with:
+
+```bash
+shasum -a 256 -c SHA256SUMS
+```
+
+Windows installers are unsigned; macOS DMGs are Developer ID signed,
+notarized, and stapled.
+
 ## Verification
 
 ```bash
-bash -n scripts/build-desktop-sidecar.sh scripts/check-desktop-linux.sh
+bash -n scripts/build-desktop-sidecar.sh scripts/check-desktop-linux.sh scripts/stage-release-assets.sh
 bash scripts/check-desktop-linux.sh
 pnpm --filter @octra/desktop typecheck
 pnpm test
