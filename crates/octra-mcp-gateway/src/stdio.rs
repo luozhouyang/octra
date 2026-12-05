@@ -14,7 +14,6 @@
 //! after its caller has moved on.
 
 use std::collections::HashMap;
-use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::Stdio;
@@ -151,23 +150,10 @@ impl StdioClient {
         let mut child = cmd
             .spawn()
             .map_err(|err| McpError::Transport(format!("cannot start '{command}': {err}")))?;
-        let stdin: std::process::ChildStdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| McpError::Transport("child stdin is unavailable".into()))?
-            .into_owned_fd()
-            .map(std::process::ChildStdin::from)
-            .map_err(|err| McpError::Transport(format!("cannot write to child stdin: {err}")))?;
-        // The blocking reader takes ownership of the raw pipe's file
-        // descriptor; the async child handle keeps only the process.
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| McpError::Transport("child stdout is unavailable".into()))?;
-        let stdout: File = stdout
-            .into_owned_fd()
-            .map(File::from)
-            .map_err(|err| McpError::Transport(format!("cannot read child stdout: {err}")))?;
+        let stdin = take_child_stdin(&mut child)?;
+        // The blocking reader takes ownership of the pipe; the async child
+        // handle keeps only the process.
+        let stdout = take_child_stdout(&mut child)?;
 
         let (outgoing, receiver) = mpsc::unbounded_channel();
         let (notifications, _) = broadcast::channel(NOTIFICATION_CAPACITY);
@@ -214,6 +200,50 @@ impl StdioClient {
     pub fn is_closed(&self) -> bool {
         self.shared.closed.load(Ordering::SeqCst)
     }
+}
+
+#[cfg(unix)]
+fn take_child_stdin(child: &mut Child) -> Result<std::process::ChildStdin, McpError> {
+    child
+        .stdin
+        .take()
+        .ok_or_else(|| McpError::Transport("child stdin is unavailable".into()))?
+        .into_owned_fd()
+        .map(std::process::ChildStdin::from)
+        .map_err(|err| McpError::Transport(format!("cannot write to child stdin: {err}")))
+}
+
+#[cfg(windows)]
+fn take_child_stdin(child: &mut Child) -> Result<std::process::ChildStdin, McpError> {
+    child
+        .stdin
+        .take()
+        .ok_or_else(|| McpError::Transport("child stdin is unavailable".into()))?
+        .into_owned_handle()
+        .map(std::process::ChildStdin::from)
+        .map_err(|err| McpError::Transport(format!("cannot write to child stdin: {err}")))
+}
+
+#[cfg(unix)]
+fn take_child_stdout(child: &mut Child) -> Result<std::process::ChildStdout, McpError> {
+    child
+        .stdout
+        .take()
+        .ok_or_else(|| McpError::Transport("child stdout is unavailable".into()))?
+        .into_owned_fd()
+        .map(std::process::ChildStdout::from)
+        .map_err(|err| McpError::Transport(format!("cannot read child stdout: {err}")))
+}
+
+#[cfg(windows)]
+fn take_child_stdout(child: &mut Child) -> Result<std::process::ChildStdout, McpError> {
+    child
+        .stdout
+        .take()
+        .ok_or_else(|| McpError::Transport("child stdout is unavailable".into()))?
+        .into_owned_handle()
+        .map(std::process::ChildStdout::from)
+        .map_err(|err| McpError::Transport(format!("cannot read child stdout: {err}")))
 }
 
 fn apply_configured_env(
@@ -263,7 +293,7 @@ impl Worker {
     /// thread serialises the child's stdout into a channel; the command loop
     /// selects between that channel and outgoing commands, so neither a slow
     /// child nor an idle pipe can block the other side.
-    fn run(self, stdout: File) {
+    fn run(self, stdout: std::process::ChildStdout) {
         let runtime = match tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -277,7 +307,7 @@ impl Worker {
         runtime.block_on(self.run_async(stdout));
     }
 
-    async fn run_async(mut self, stdout: File) {
+    async fn run_async(mut self, stdout: std::process::ChildStdout) {
         // A dedicated blocking reader serialises stdout lines into a channel;
         // the command loop below selects between that channel and commands.
         // A plain thread is used (not `read_line` inside `select!`) because a
